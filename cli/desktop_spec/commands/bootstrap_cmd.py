@@ -44,6 +44,77 @@ VIEW_EXTS = {".xaml", ".axaml", ".fxml", ".qml", ".ui", ".slint"}
 WEB_VIEW_EXTS = {".tsx", ".jsx", ".svelte", ".vue"}
 DB_EXTS = {".db", ".sqlite", ".sqlite3"}
 PACKAGING_EXTS = {".wxs", ".iss", ".desktop", ".entitlements"}
+FLAT_SOURCE_EXTS = (
+    VIEW_EXTS
+    | WEB_VIEW_EXTS
+    | {
+        ".cs",
+        ".py",
+        ".kt",
+        ".kts",
+        ".java",
+        ".rs",
+        ".cpp",
+        ".cc",
+        ".cxx",
+        ".hpp",
+        ".h",
+        ".ts",
+        ".js",
+        ".go",
+        ".dart",
+        ".swift",
+    }
+)
+ROOT_IGNORED_SOURCE_FILES = {"setup.py", "build.rs"}
+CANONICAL_DOCS_SUBDIRS = (
+    "docs/functional/",
+    "docs/design/",
+    "docs/technical/",
+    "docs/backlog/",
+)
+CANONICAL_DOCS_ROOT_FILES = {
+    "docs/changelog.md",
+    "docs/readme.md",
+}
+LEGACY_DOC_EXTS = {
+    ".md",
+    ".markdown",
+    ".rst",
+    ".txt",
+    ".adoc",
+    ".org",
+}
+ROLE_SUFFIXES = {
+    "window",
+    "dialog",
+    "view",
+    "page",
+    "screen",
+    "panel",
+    "widget",
+    "viewmodel",
+    "presenter",
+    "controller",
+    "bloc",
+    "cubit",
+    "notifier",
+    "store",
+    "provider",
+    "service",
+    "manager",
+    "handler",
+    "repository",
+    "repo",
+    "dao",
+    "client",
+    "helper",
+    "helpers",
+    "util",
+    "utils",
+    "model",
+    "models",
+}
 STATEHOLDER_KEYWORDS = (
     "viewmodel",
     "presenter",
@@ -94,6 +165,29 @@ GENERIC_DESKTOP_FOLDERS = {
 }
 
 
+def _derive_candidate_group(rel_path: str) -> str:
+    """Deriva un nombre de agrupacion candidata a partir de un archivo fuente plano."""
+    stem = Path(rel_path).stem
+    snake = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", stem).lower()
+    tokens = [tok for tok in re.split(r"[_-]+", snake) if tok]
+    while len(tokens) > 1 and tokens[-1] in ROLE_SUFFIXES:
+        tokens.pop()
+    candidate = re.sub(r"[^a-z0-9_-]", "", "-".join(tokens))
+    return candidate or "core"
+
+
+def _group_flat_sources(flat_files: List[str]) -> List[str]:
+    """Agrupa archivos fuente planos por dominio candidato para guiar la adopcion progresiva."""
+    groups: Dict[str, List[str]] = {}
+    for rel in flat_files:
+        group = _derive_candidate_group(rel)
+        groups.setdefault(group, []).append(rel)
+    return [
+        f"`{group}`: {', '.join(f'`{f}`' for f in files)}"
+        for group, files in sorted(groups.items())
+    ]
+
+
 def _scan_desktop_inventory(project_root: Path) -> Dict[str, List[str]]:
     views_and_windows: List[str] = []
     viewmodels_presenters: List[str] = []
@@ -101,13 +195,17 @@ def _scan_desktop_inventory(project_root: Path) -> Dict[str, List[str]]:
     unit_tests: List[str] = []
     ui_tests: List[str] = []
     packaging_ci: List[str] = []
+    flat_source_files: List[str] = []
     candidate_modules: Set[str] = set()
 
     for path in sorted(project_root.rglob("*")):
-        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+        if not path.is_file():
+            continue
+        rel_path = path.relative_to(project_root)
+        if any(part in SKIP_DIRS for part in rel_path.parts):
             continue
 
-        rel = path.relative_to(project_root).as_posix()
+        rel = rel_path.as_posix()
         low_rel = rel.lower()
         low_name = path.name.lower()
         ext = path.suffix.lower()
@@ -248,6 +346,18 @@ def _scan_desktop_inventory(project_root: Path) -> Dict[str, List[str]]:
             if clean_seg and clean_seg not in GENERIC_DESKTOP_FOLDERS and len(clean_seg) >= 3:
                 candidate_modules.add(clean_seg)
 
+        if (
+            ext in FLAT_SOURCE_EXTS
+            and low_name not in ROOT_IGNORED_SOURCE_FILES
+            and ".config." not in low_name
+            and (
+                len(parts) == 1
+                or (len(parts) == 2 and parts[0].lower() in ("src", "app", "lib"))
+            )
+        ):
+            flat_source_files.append(rel)
+
+    is_flat_monolith = not candidate_modules and len(flat_source_files) >= 2
     return {
         "modules": sorted(candidate_modules)[:15] or ["core"],
         "views_and_windows": views_and_windows[:40],
@@ -256,7 +366,16 @@ def _scan_desktop_inventory(project_root: Path) -> Dict[str, List[str]]:
         "unit_tests": unit_tests,
         "ui_tests": ui_tests,
         "packaging_ci": packaging_ci[:20],
+        "flat_source_candidates": flat_source_files[:40] if is_flat_monolith else [],
+        "flat_candidate_groupings": _group_flat_sources(flat_source_files[:40]) if is_flat_monolith else [],
     }
+
+
+def _has_sync_markers(path: Path) -> bool:
+    try:
+        return "<!-- SYNC:" in path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return False
 
 
 def _scan_legacy_docs(project_root: Path) -> List[Dict[str, str]]:
@@ -264,7 +383,10 @@ def _scan_legacy_docs(project_root: Path) -> List[Dict[str, str]]:
     latest_src_mtime = 0.0
 
     for path in project_root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(project_root).parts
+        if any(part in SKIP_DIRS for part in rel_parts):
             continue
         if path.suffix.lower() in (
             VIEW_EXTS
@@ -276,14 +398,31 @@ def _scan_legacy_docs(project_root: Path) -> List[Dict[str, str]]:
             except Exception:
                 pass
 
-    for path in project_root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+    legacy_skip_dirs = SKIP_DIRS - {"docs"}
+    for path in sorted(project_root.rglob("*")):
+        if not path.is_file():
             continue
-        rel = path.relative_to(project_root).as_posix()
+        rel_path = path.relative_to(project_root)
+        if any(part in legacy_skip_dirs for part in rel_path.parts):
+            continue
+        rel = rel_path.as_posix()
+        low_rel = rel.lower()
         low_name = path.name.lower()
-        if rel.startswith("docs/"):
-            continue
-        if low_name in ("readme.md", "architecture.md", "design.md", "contributing.md"):
+
+        if low_rel.startswith("docs/"):
+            if low_rel.startswith(CANONICAL_DOCS_SUBDIRS):
+                continue
+            if low_name.startswith("."):
+                continue
+            if low_rel in CANONICAL_DOCS_ROOT_FILES and _has_sync_markers(path):
+                continue
+            if path.suffix.lower() not in LEGACY_DOC_EXTS:
+                continue
+            is_legacy_doc = True
+        else:
+            is_legacy_doc = low_name in ("readme.md", "architecture.md", "design.md", "contributing.md")
+
+        if is_legacy_doc:
             try:
                 drift = (
                     "Posible desfase (anterior a cambios recientes de codigo)"
@@ -473,6 +612,21 @@ def run_bootstrap(
     god_md = "\n".join(f"- {g}" for g in god_nodes) or "- *(Sin grafo Graphify detectado: recomienda ejecutar `graphify` respetando `.graphifyignore`)*"
     legacy_md = "\n".join(f"- `{d['path']}` -- {d['drift']}" for d in legacy_docs) or "- *(Sin documentacion previa conflictiva detectada)*"
 
+    flat_section_md = ""
+    if inventory["flat_source_candidates"]:
+        flat_files_md = "\n".join(f"- `{f}`" for f in inventory["flat_source_candidates"])
+        flat_groups_md = "\n".join(f"- {g}" for g in inventory["flat_candidate_groupings"])
+        flat_section_md = (
+            f"\n### Monolito Plano y Agrupaciones Candidatas ({len(inventory['flat_source_candidates'])})\n"
+            "- **Nota de Adopcion:** No se detectaron submodulos dedicados (`modules/`, `src-tauri/src/`, `internal/`, etc.); "
+            "se mantiene `core` como modulo base y se listan los archivos fuente planos y agrupaciones candidatas "
+            "para guiar la documentacion progresiva (`UF-*` / `UC-*`) o extraccion modular.\n"
+            "#### Archivos Fuente Planos Detectados\n"
+            f"{flat_files_md}\n\n"
+            "#### Agrupaciones Candidatas Sugeridas\n"
+            f"{flat_groups_md}\n"
+        )
+
     report_md = f"""---
 artifact_type: bootstrap-report
 onboarding_mode: {resolved_mode}
@@ -532,7 +686,7 @@ generated_at: "{today}"
 
 ### Graphify God Nodes
 {god_md}
-"""
+{flat_section_md}"""
     report_path.write_text(report_md, encoding="utf-8")
     run_sync_index(project_root)
 

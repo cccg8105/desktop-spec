@@ -249,8 +249,11 @@ def _sync_functional_index(project_root: Path, docs_dir: Path) -> Tuple[int, int
 
     # 3. Modulos pendientes As-Is
     candidate_modules = _read_detected_modules(project_root)
+    has_bootstrap_report = (project_root / ".spec" / "bootstrap-report.md").is_file()
     pending_modules = [
-        m for m in candidate_modules if m.lower() != "core" and m.lower() not in documented_modules
+        m
+        for m in candidate_modules
+        if (has_bootstrap_report or m.lower() != "core") and m.lower() not in documented_modules
     ]
     if pending_modules:
         pending_rows = "\n".join(

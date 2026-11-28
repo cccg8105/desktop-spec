@@ -741,13 +741,54 @@ def audit_github_dependabot_alerts(
     return sec_errors, sec_warnings, sec_infos
 
 
+def _normalize_error_key(error_msg: str, project_root: Path) -> str:
+    """Normaliza un mensaje de error a una clave determinista independiente del path absoluto."""
+    norm = error_msg.strip()
+    docs_dir = project_root / "docs"
+    replacements = [
+        (str(docs_dir) + "\\", "docs/"),
+        (str(docs_dir) + "/", "docs/"),
+        (docs_dir.as_posix() + "/", "docs/"),
+        (str(docs_dir), "docs"),
+        (docs_dir.as_posix(), "docs"),
+        (str(project_root) + "\\", ""),
+        (str(project_root) + "/", ""),
+        (project_root.as_posix() + "/", ""),
+        (str(project_root), "."),
+        (project_root.as_posix(), "."),
+    ]
+    for target, repl in replacements:
+        if target and target in norm:
+            norm = norm.replace(target, repl)
+    return re.sub(r"\s+", " ", norm).strip()
+
+
+def _load_baseline_keys(baseline_path: Path, project_root: Path) -> Set[str]:
+    """Carga el conjunto de claves normalizadas desde .spec/check-baseline.json."""
+    try:
+        payload = json.loads(baseline_path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            return set()
+        entries = payload.get("errors", [])
+        if not isinstance(entries, list):
+            return set()
+        return {str(item) for item in entries if isinstance(item, str) and item.strip()}
+    except Exception as exc:
+        rel = baseline_path.relative_to(project_root).as_posix()
+        print(f"[WARN] No se pudo leer el baseline '{rel}': {exc}")
+        return set()
+
+
 def run_check(
     project_root: Path,
     check_staged: bool = False,
     strict_tokens: bool = False,
     check_security: bool = False,
+    warn_only: bool = False,
+    save_baseline: bool = False,
+    use_baseline: bool = True,
 ) -> bool:
-    """Ejecuta auditoria integral de especificaciones, esquemas, enlaces y commits staged."""
+    """Ejecuta auditoria integral de especificaciones, esquemas, enlaces, baseline y commits staged."""
     project_root = Path(project_root).resolve()
     docs_dir = project_root / "docs"
     print(f"\n[INFO] Ejecutando verificacion de integridad desktop-spec en: {docs_dir}")
@@ -786,10 +827,15 @@ def run_check(
             )
 
     if check_staged:
-        cfg = read_config_settings(project_root)
-        _verify_staged_commits(
-            project_root, cfg, declared_artifacts, declared_modules, has_active_reqs, errors
-        )
+        if save_baseline:
+            print(
+                "[WARN] --save-baseline omite la validacion --staged para no persistir errores transitorios de staging en el baseline."
+            )
+        else:
+            cfg = read_config_settings(project_root)
+            _verify_staged_commits(
+                project_root, cfg, declared_artifacts, declared_modules, has_active_reqs, errors
+            )
 
     if strict_tokens:
         errors.extend(scan_burned_hex_tokens(project_root))
@@ -809,11 +855,58 @@ def run_check(
     else:
         print("[OK] Cero advertencias de catalogo, Mermaid o Rolling Window.")
 
-    if errors:
-        print(f"\n[ERROR] Errores de integridad detectados ({len(errors)}):")
-        for e in errors:
-            print(f"  - {e}")
+    baseline_path = project_root / ".spec" / "check-baseline.json"
+    if save_baseline:
+        normalized_keys = sorted({_normalize_error_key(e, project_root) for e in errors})
+        baseline_payload = {
+            "schema_version": 1,
+            "errors": normalized_keys,
+        }
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        baseline_path.write_text(
+            json.dumps(baseline_payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        print(
+            f"\n[OK] Baseline guardado en .spec/check-baseline.json con "
+            f"{len(normalized_keys)} errores registrados"
+        )
+        return True
+
+    baselined_errors: List[str] = []
+    remaining_errors: List[str] = list(errors)
+    if use_baseline and baseline_path.is_file():
+        baseline_keys = _load_baseline_keys(baseline_path, project_root)
+        remaining_errors = []
+        for err in errors:
+            if _normalize_error_key(err, project_root) in baseline_keys:
+                baselined_errors.append(err)
+            else:
+                remaining_errors.append(err)
+
+        if baselined_errors:
+            print(f"\n[INFO] Hallazgos diferidos en baseline ({len(baselined_errors)}):")
+            for be in baselined_errors:
+                print(f"  [BASELINED] {be}")
+
+    if remaining_errors:
+        if warn_only:
+            print(f"\n[WARN] Errores reportados en modo warn-only ({len(remaining_errors)}):")
+            for re_err in remaining_errors:
+                print(f"  [WARN-ONLY] {re_err}")
+            return True
+
+        print(f"\n[ERROR] Errores de integridad detectados ({len(remaining_errors)}):")
+        for re_err in remaining_errors:
+            print(f"  - {re_err}")
         return False
+
+    if baselined_errors:
+        print(
+            f"[OK] Sin errores nuevos ({len(baselined_errors)} hallazgos diferidos en "
+            ".spec/check-baseline.json)."
+        )
+        return True
 
     print("[OK] Todos los artefactos, enlaces y esquemas superaron la verificacion.")
     return True
