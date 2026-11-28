@@ -1,9 +1,14 @@
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+CLI_DIR = Path(__file__).resolve().parent.parent
+if str(CLI_DIR) not in sys.path:
+    sys.path.insert(0, str(CLI_DIR))
 
 from desktop_spec.security import run_offline_security_audit
 from desktop_spec.security.local_audit import run_local_dependency_audits

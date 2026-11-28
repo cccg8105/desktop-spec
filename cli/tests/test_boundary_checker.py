@@ -1,7 +1,12 @@
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+CLI_DIR = Path(__file__).resolve().parent.parent
+if str(CLI_DIR) not in sys.path:
+    sys.path.insert(0, str(CLI_DIR))
 
 from desktop_spec.validator.boundary_checker import (
     check_functional_boundaries,
