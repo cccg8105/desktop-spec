@@ -1,3 +1,5 @@
+import datetime
+import os
 import re
 from pathlib import Path
 from typing import Dict, Optional
@@ -5,6 +7,7 @@ from typing import Dict, Optional
 from desktop_spec.commands.sync_index_cmd import run_sync_index
 from desktop_spec.common import read_config_settings, slugify
 from desktop_spec.detector.ecosystem_detector import build_profile_context
+from desktop_spec.validator.schema_validator import locate_framework_asset
 
 VALID_SCOPES = ("ui-only", "domain-only", "full-module", "packaging-infra")
 
@@ -117,6 +120,181 @@ def _resolve_desktop_artifact(
     return f"{modules_dir}/{mod_lower}/{slug_pascal}{src_ext}"
 
 
+def _load_blueprint_template(project_root: Path, filename: str) -> Optional[str]:
+    """Carga una plantilla funcional desde .spec/templates/ con fallback a los assets del framework."""
+    local_tpl = project_root / ".spec" / "templates" / filename
+    if local_tpl.is_file():
+        return local_tpl.read_text(encoding="utf-8")
+    templates_root = locate_framework_asset("templates")
+    if templates_root:
+        fw_tpl = templates_root / ".spec" / "templates" / filename
+        if fw_tpl.is_file():
+            return fw_tpl.read_text(encoding="utf-8")
+    return None
+
+
+def _extract_spec_id(rel_path: str, prefix: str, mod_upper: str, next_num: int) -> str:
+    stem = Path(rel_path).stem
+    m = re.match(rf"^({re.escape(prefix)}-[A-Z0-9]+-[0-9]+)", stem)
+    if m:
+        return m.group(1)
+    return f"{prefix}-{mod_upper}-{next_num:03d}"
+
+
+def _resolve_functional_dest(project_root: Path, ref_path: str) -> Optional[Path]:
+    clean_rel = ref_path.strip().replace("\\", "/").lstrip("./")
+    if not clean_rel.startswith("docs/functional/") or not clean_rel.endswith(".md"):
+        return None
+    func_root = (project_root / "docs" / "functional").resolve()
+    dest = (project_root / clean_rel).resolve()
+    try:
+        dest.relative_to(func_root)
+    except ValueError:
+        return None
+    return dest
+
+
+def _scaffold_use_case_spec(
+    project_root: Path,
+    uc_rel: str,
+    uc_id: str,
+    req_id: str,
+    title: str,
+    mod_lower: str,
+    mod_pascal: str,
+    slug_pascal: str,
+    target_version: str,
+    today_iso: str,
+) -> Optional[str]:
+    dest = _resolve_functional_dest(project_root, uc_rel)
+    if dest is None:
+        return None
+    if dest.exists():
+        print(f"[INFO] Caso de uso existente conservado sin sobrescribir: {uc_rel}")
+        return None
+
+    raw = _load_blueprint_template(project_root, "_template_use_case.md")
+    if not raw:
+        return None
+
+    safe_title = title.replace('"', "'").strip()
+    if len(safe_title) < 5:
+        safe_title = f"Caso de uso {safe_title}"
+    mod_val = mod_lower if len(mod_lower) >= 2 else f"{mod_lower}_mod"
+    ver_label = target_version if target_version.startswith("v") else f"v{target_version}"
+    changelog_rel = os.path.relpath(
+        project_root / "docs" / "backlog" / "changelog.md", dest.parent
+    ).replace("\\", "/")
+
+    content = raw
+    content = content.replace("id: UC-[MODULO]-[NUM]", f"id: {uc_id}\nrequirement: {req_id}")
+    content = content.replace(
+        'title: "[Nombre del Caso de Uso de Dominio]"', f'title: "{safe_title}"'
+    )
+    content = content.replace('module: "[core | catalog | ledger | sync]"', f'module: "{mod_val}"')
+    content = content.replace(
+        'actor: "[Operador Local | Worker en Segundo Plano | Modulo Invocador]"',
+        'actor: "Operador Local"',
+    )
+    content = re.sub(r"^status:\s*Activo\s*$", "status: Borrador", content, count=1, flags=re.MULTILINE)
+    content = content.replace(
+        'trigger: "[Comando de aplicacion o evento interno que inicia el caso de uso]"',
+        f'trigger: "Ejecucion de {safe_title}"',
+    )
+    content = content.replace("UC-[MODULO]-[NUM]", uc_id)
+    content = content.replace("[Nombre del Caso de Uso de Dominio]", safe_title)
+    content = content.replace("[core | catalog | ledger | sync]", mod_val)
+    content = content.replace("[Operador Local | Worker en Segundo Plano | Modulo Invocador]", "Operador Local")
+    content = content.replace(
+        "[Comando de aplicacion en fachada del modulo o evento interno del Event Bus]",
+        f"Ejecucion de {safe_title}",
+    )
+    content = content.replace("[ESTADO_VALIDO]", "Activo")
+    content = content.replace("[Nombre de la Regla Invariante de Operacion]", f"Validacion de {safe_title}")
+    content = content.replace("[Invariante Permanente de Entidad]", f"Consistencia de {slug_pascal}")
+    content = content.replace("[ModuloService]", f"{mod_pascal}Service")
+    content = content.replace("[InputDTO]", f"{slug_pascal}InputDTO")
+    content = content.replace("[EntidadDominio]", f"{slug_pascal}Entity")
+    content = content.replace("[nombre_tabla]", f"{mod_val}_records")
+    content = content.replace("[Modulo].[Entidad]", f"{mod_pascal}.{slug_pascal}")
+    content = content.replace("REQ-DESK-[MODULO]-001", req_id)
+    content = content.replace("`v0.1.0`", f"`{ver_label}`")
+    content = content.replace("YYYY-MM-DD", today_iso)
+    content = content.replace("../../backlog/changelog.md", changelog_rel)
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(content, encoding="utf-8")
+    return dest.relative_to(project_root).as_posix()
+
+
+def _scaffold_user_flow_spec(
+    project_root: Path,
+    uf_rel: str,
+    uf_id: str,
+    uc_id_or_na: str,
+    req_id: str,
+    title: str,
+    mod_lower: str,
+    target_version: str,
+    today_iso: str,
+) -> Optional[str]:
+    dest = _resolve_functional_dest(project_root, uf_rel)
+    if dest is None:
+        return None
+    if dest.exists():
+        print(f"[INFO] Flujo UX existente conservado sin sobrescribir: {uf_rel}")
+        return None
+
+    raw = _load_blueprint_template(project_root, "_template_user_flow.md")
+    if not raw:
+        return None
+
+    safe_title = title.replace('"', "'").strip()
+    if len(safe_title) < 5:
+        safe_title = f"Flujo {safe_title}"
+    mod_val = mod_lower if len(mod_lower) >= 2 else f"{mod_lower}_mod"
+    ver_label = target_version if target_version.startswith("v") else f"v{target_version}"
+    changelog_rel = os.path.relpath(
+        project_root / "docs" / "backlog" / "changelog.md", dest.parent
+    ).replace("\\", "/")
+
+    content = raw
+    content = content.replace("id: UF-[MODULO]-[NUM]", f"id: {uf_id}\nrequirement: {req_id}")
+    content = content.replace(
+        'title: "[Nombre del Flujo de Interaccion Nativo]"', f'title: "{safe_title}"'
+    )
+    content = content.replace(
+        'module: "[core | catalog | shell | settings]"', f'module: "{mod_val}"'
+    )
+    content = content.replace('actor: "[Operador Local | Usuario]"', 'actor: "Operador Local"')
+    content = content.replace('window_target: "[MainWindow | EditorDialog]"', 'window_target: "MainWindow"')
+    content = content.replace(
+        'entry_trigger: "[Menu Archivo -> Accion o atajo Ctrl+N / Cmd+N]"',
+        f'entry_trigger: "Accion inicial para {safe_title}"',
+    )
+    content = re.sub(r"^status:\s*Activo\s*$", "status: Borrador", content, count=1, flags=re.MULTILINE)
+    content = content.replace('invokes_use_case: "UC-[MODULO]-[NUM]"', f'invokes_use_case: "{uc_id_or_na}"')
+    content = content.replace("UF-[MODULO]-[NUM]", uf_id)
+    content = content.replace("UF_[MODULO]_[NUM]", uf_id.replace("-", "_"))
+    content = content.replace("UC-[MODULO]-[NUM]", uc_id_or_na)
+    content = content.replace("[Nombre del Flujo de Interaccion Nativo]", safe_title)
+    content = content.replace("[core | catalog | shell | settings]", mod_val)
+    content = content.replace("[Operador Local | Usuario]", "Operador Local")
+    content = content.replace("[MainWindow | EditorDialog]", "MainWindow")
+    content = content.replace(
+        "[Menu Archivo -> Nuevo, boton de barra de herramientas o atajo Ctrl+N / Cmd+N]",
+        f"Accion inicial para {safe_title}",
+    )
+    content = content.replace("REQ-DESK-[MODULO]-001", req_id)
+    content = content.replace("`v0.1.0`", f"`{ver_label}`")
+    content = content.replace("YYYY-MM-DD", today_iso)
+    content = content.replace("../../backlog/changelog.md", changelog_rel)
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(content, encoding="utf-8")
+    return dest.relative_to(project_root).as_posix()
+
+
 def run_new_req(
     project_root: Path,
     title: Optional[str] = None,
@@ -130,6 +308,7 @@ def run_new_req(
     tokens: Optional[str] = None,
     fast_track: bool = False,
     from_audit: Optional[str] = None,
+    scaffold_specs: bool = False,
 ) -> Optional[str]:
     """Registra un requerimiento REQ-DESK-* en docs/backlog/pending.md y sincroniza indices."""
     project_root = Path(project_root).resolve()
@@ -292,11 +471,60 @@ def run_new_req(
     if from_audit and _mark_audit_promoted(project_root, from_audit, req_id):
         print(f"[OK] Estado actualizado en audit-proposals.md: Promovido a {req_id}")
 
+    created_specs = []
+    if scaffold_specs:
+        today_iso = datetime.date.today().isoformat()
+        mod_pascal = "".join(p.capitalize() for p in re.split(r"[-_]", mod_lower) if p) or "Core"
+        has_uc_path = (
+            not resolved_uc.upper().startswith("N/A")
+            and resolved_uc.replace("\\", "/").lstrip("./").startswith("docs/functional/")
+        )
+        uc_id_for_uf = (
+            _extract_spec_id(resolved_uc, "UC", mod_upper, next_num) if has_uc_path else "N/A"
+        )
+        if has_uc_path:
+            created_uc = _scaffold_use_case_spec(
+                project_root=project_root,
+                uc_rel=resolved_uc,
+                uc_id=uc_id_for_uf,
+                req_id=req_id,
+                title=title,
+                mod_lower=mod_lower,
+                mod_pascal=mod_pascal,
+                slug_pascal=slug_pascal,
+                target_version=target_version,
+                today_iso=today_iso,
+            )
+            if created_uc:
+                created_specs.append(created_uc)
+                print(f"[OK] Borrador UC generado: {created_uc}")
+
+        has_uf_path = (
+            not resolved_uf.upper().startswith("N/A")
+            and resolved_uf.replace("\\", "/").lstrip("./").startswith("docs/functional/")
+        )
+        if has_uf_path:
+            uf_id = _extract_spec_id(resolved_uf, "UF", mod_upper, next_num)
+            created_uf = _scaffold_user_flow_spec(
+                project_root=project_root,
+                uf_rel=resolved_uf,
+                uf_id=uf_id,
+                uc_id_or_na=uc_id_for_uf,
+                req_id=req_id,
+                title=title,
+                mod_lower=mod_lower,
+                target_version=target_version,
+                today_iso=today_iso,
+            )
+            if created_uf:
+                created_specs.append(created_uf)
+                print(f"[OK] Borrador UF generado: {created_uf}")
+
     run_sync_index(project_root)
     print(f"[OK] Requerimiento creado: {req_id} en docs/backlog/pending.md")
     if not is_fast_track:
-        if not resolved_uf.upper().startswith("N/A"):
+        if not resolved_uf.upper().startswith("N/A") and resolved_uf not in created_specs:
             print(f"[INFO] Crea/actualiza '{resolved_uf}' antes de ejecutar 'desktop-spec check'.")
-        if not resolved_uc.upper().startswith("N/A"):
+        if not resolved_uc.upper().startswith("N/A") and resolved_uc not in created_specs:
             print(f"[INFO] Crea/actualiza '{resolved_uc}' antes de ejecutar 'desktop-spec check'.")
     return req_id

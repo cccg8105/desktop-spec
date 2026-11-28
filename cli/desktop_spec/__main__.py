@@ -24,8 +24,8 @@ from desktop_spec.commands.update_cmd import run_update
 from desktop_spec.detector.ecosystem_detector import ECOSYSTEM_PROFILES
 
 
-def main() -> None:
-    """Punto de entrada principal del CLI desktop-spec."""
+def build_parser() -> argparse.ArgumentParser:
+    """Construye el parser CLI de desktop-spec."""
     parser = argparse.ArgumentParser(
         prog="desktop-spec",
         description=f"Framework y CLI v{__version__} para ingenieria desktop nativa Spec-Driven con agentes de IA",
@@ -89,6 +89,13 @@ def main() -> None:
         help="Re-detecta manifiesto/stack y sincroniza .spec/config.yaml y tech-stack.md sin destruir docs/",
     )
     upd_p.add_argument(
+        "--no-register-scaffold",
+        action="store_false",
+        dest="register_scaffold",
+        default=True,
+        help="Evita registrar automaticamente REQ-DESK-CORE-001 para el scaffold inicial",
+    )
+    upd_p.add_argument(
         "--ci",
         choices=["none", "github"],
         default=None,
@@ -140,6 +147,12 @@ def main() -> None:
     req_p.add_argument("--uc", dest="uc_ref", default=None, help="Ruta al caso de uso UC-*.md vinculado")
     req_p.add_argument("--tokens", default=None, help="Tokens semanticos consumidos separados por coma")
     req_p.add_argument("--fast-track", action="store_true", help="Fuerza carril ligero PATCH/Micro-Spec")
+    req_p.add_argument(
+        "--scaffold-specs",
+        action="store_true",
+        default=False,
+        help="Genera borradores iniciales UF-* y UC-* referenciados si aun no existen en disco",
+    )
     req_p.add_argument("--from-audit", dest="from_audit", default=None, help="ID AUDIT-DESK-* a promover")
     req_p.add_argument("--dir", default=".", help="Directorio del proyecto")
 
@@ -171,6 +184,25 @@ def main() -> None:
         action="store_true",
         help="Consulta alertas abiertas de Dependabot en GitHub mediante GitHub CLI (gh)",
     )
+    chk_p.add_argument(
+        "--warn-only",
+        action="store_true",
+        default=False,
+        help="Reporta errores de integridad sin retornar codigo de salida distinto de cero",
+    )
+    chk_p.add_argument(
+        "--save-baseline",
+        action="store_true",
+        default=False,
+        help="Guarda la linea base actual de hallazgos para adopcion progresiva",
+    )
+    chk_p.add_argument(
+        "--no-baseline",
+        action="store_false",
+        dest="use_baseline",
+        default=True,
+        help="Ignora la linea base guardada al evaluar errores",
+    )
     chk_p.add_argument("--dir", default=".", help="Directorio del proyecto")
 
     res_p = subparsers.add_parser(
@@ -188,7 +220,12 @@ def main() -> None:
         help="Permite forzar version inferior a la actual en el manifiesto",
     )
     res_p.add_argument("--dir", default=".", help="Directorio del proyecto")
+    return parser
 
+
+def main() -> None:
+    """Punto de entrada principal del CLI desktop-spec."""
+    parser = build_parser()
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
@@ -214,6 +251,7 @@ def main() -> None:
             dry_run=args.dry_run,
             refresh_stack=args.refresh_stack,
             ci=args.ci,
+            register_scaffold=args.register_scaffold,
         )
         sys.exit(0 if ok else 1)
     elif args.command == "bootstrap":
@@ -232,6 +270,7 @@ def main() -> None:
             tokens=args.tokens,
             fast_track=args.fast_track,
             from_audit=args.from_audit,
+            scaffold_specs=args.scaffold_specs,
         )
         sys.exit(0 if req_id else 1)
     elif args.command == "sync":
@@ -242,6 +281,9 @@ def main() -> None:
             check_staged=args.staged,
             strict_tokens=args.strict_tokens,
             check_security=args.security,
+            warn_only=args.warn_only,
+            save_baseline=args.save_baseline,
+            use_baseline=args.use_baseline,
         )
         sys.exit(0 if ok else 1)
     elif args.command == "resolve":

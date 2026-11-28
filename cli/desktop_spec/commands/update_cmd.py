@@ -1,9 +1,10 @@
 import datetime
+import json
 import re
 import shutil
 import stat
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from desktop_spec import __version__
 from desktop_spec.commands.bootstrap_cmd import _update_tech_stack_sync
@@ -15,7 +16,11 @@ from desktop_spec.common import (
     read_config_settings,
     render_placeholders,
 )
-from desktop_spec.detector.ecosystem_detector import build_profile_context
+from desktop_spec.detector.ecosystem_detector import (
+    build_profile_context,
+    detect_desktop_ecosystem,
+    get_ecosystem_profile,
+)
 from desktop_spec.detector.version_extractor import compute_next_milestone, extract_version
 from desktop_spec.validator.schema_validator import locate_framework_asset
 
@@ -425,16 +430,295 @@ def _update_indented_yaml_block(raw: str, section: str, values: Dict[str, str]) 
     return raw[: m.start(2)] + block_body + raw[m.end(2) :]
 
 
-def _refresh_detected_stack(target_dir: Path, dry_run: bool = False) -> str:
-    """Re-detecta manifiesto/stack real y sincroniza .spec/config.yaml y docs/technical/tech-stack.md."""
-    profile = build_profile_context(target_dir)
+_SCAFFOLD_SKIP_DIRS = {
+    ".git",
+    ".spec",
+    "docs",
+    "node_modules",
+    "target",
+    "bin",
+    "obj",
+    "build",
+    "dist",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".gradle",
+    ".mvn",
+    ".gemini",
+    ".cursor",
+    ".claude",
+    ".windsurf",
+    ".githooks",
+    "graphify-out",
+    ".idea",
+    ".vs",
+    ".vscode",
+}
+
+_KNOWN_MANIFEST_FILES = {
+    "cargo.toml",
+    "tauri.conf.json",
+    "package.json",
+    "pyproject.toml",
+    "setup.cfg",
+    "build.gradle.kts",
+    "build.gradle",
+    "pom.xml",
+    "cmakelists.txt",
+    "wails.json",
+    "go.mod",
+    "pubspec.yaml",
+    "package.swift",
+    "version",
+}
+
+_STARTER_DOC_REL_PATHS = (
+    "docs/technical/tech-stack.md",
+    "docs/technical/modular-architecture.md",
+    "docs/technical/windowing-and-os-contracts.md",
+    "docs/technical/local-persistence.md",
+    "docs/technical/packaging-and-release.md",
+    "docs/technical/index.md",
+    "docs/design/tokens-and-themes.md",
+    "docs/backlog/pending.md",
+    "docs/backlog/changelog.md",
+    "docs/backlog/versioning-strategy.md",
+    "docs/backlog/audit-proposals.md",
+)
+
+
+def _read_initial_profile(target_dir: Path) -> Optional[Dict[str, Any]]:
+    marker = target_dir / ".spec" / ".initial-profile.json"
+    if not marker.is_file():
+        return None
+    try:
+        payload = json.loads(marker.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else None
+    except Exception:
+        return None
+
+
+def _discover_scaffold_artifacts(
+    target_dir: Path, profile: Dict[str, str]
+) -> Tuple[List[str], List[str]]:
+    """Descubre manifiestos y archivos fuente reales del scaffold excluyendo directorios internos."""
+    try:
+        from desktop_spec.commands.check_cmd import _is_source_code_path
+    except Exception:
+        def _is_source_code_path(rel_posix: str) -> bool:
+            return not rel_posix.startswith(("docs/", ".spec/", "tests/", "test/"))
+
+    manifests: List[str] = []
+    sources: List[str] = []
+    modules: List[str] = ["core"]
+    modules_dir = str(profile.get("modules_dir", "")).replace("\\", "/").strip("/")
+    mod_prefix = f"{modules_dir}/" if modules_dir else ""
+
+    for item in sorted(target_dir.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(target_dir)
+        if any(part in _SCAFFOLD_SKIP_DIRS for part in rel.parts):
+            continue
+        rel_posix = rel.as_posix()
+        low_name = item.name.lower()
+
+        is_manifest = (
+            low_name in _KNOWN_MANIFEST_FILES
+            or low_name.endswith((".csproj", ".sln"))
+        )
+        is_src = _is_source_code_path(rel_posix)
+
+        if is_manifest and rel_posix not in manifests:
+            manifests.append(rel_posix)
+        if is_src and rel_posix not in sources and rel_posix not in manifests:
+            sources.append(rel_posix)
+            if mod_prefix and rel_posix.startswith(mod_prefix):
+                parts = rel_posix[len(mod_prefix) :].split("/")
+                if len(parts) >= 2 and parts[0] and parts[0] not in modules:
+                    modules.append(parts[0])
+
+    combined = manifests + [s for s in sources if s not in manifests]
+    return combined[:50], modules
+
+
+def _rehydrate_starter_docs(
+    target_dir: Path,
+    prev_ecosystem: str,
+    profile: Dict[str, str],
+    dry_run: bool = False,
+) -> List[str]:
+    """Limpia menciones residuales del perfil starter provisional en los documentos base."""
+    try:
+        prev_profile = get_ecosystem_profile(prev_ecosystem)
+    except ValueError:
+        prev_profile = get_ecosystem_profile("avalonia")
+
+    replacements: List[Tuple[str, str]] = []
+    field_pairs = [
+        (prev_profile["runtime_label"], profile["runtime_label"]),
+        (prev_profile["ui_test_runner"], profile["ui_test_runner"]),
+        (prev_profile["ui_toolkit"], profile["ui_toolkit"]),
+        (prev_profile["unit_test_runner"], profile["unit_test_runner"]),
+        (prev_profile["embedded_db"], profile["embedded_db"]),
+        ("tests/{module}/{slug}Tests.cs", profile["test_pattern"]),
+        (prev_profile["test_pattern"], profile["test_pattern"]),
+        (prev_profile["ui_dir"], profile["ui_dir"]),
+        (prev_profile["modules_dir"], profile["modules_dir"]),
+        (prev_profile["manifest"], profile["manifest"]),
+    ]
+    if prev_profile["family"] == "dotnet":
+        field_pairs.append(("App.csproj", profile["manifest"]))
+
+    for old_val, new_val in field_pairs:
+        if old_val and new_val and old_val != new_val:
+            replacements.append((old_val, new_val))
+
+    for key in ("ecosystem", "family", "language", "src_dir"):
+        old_val = prev_profile[key]
+        new_val = profile[key]
+        if old_val and new_val and old_val != new_val:
+            replacements.append((f"`{old_val}`", f"`{new_val}`"))
+
+    # Ordenar de mayor a menor longitud para evitar sustituciones parciales
+    replacements.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    updated_files: List[str] = []
+    for rel_path in _STARTER_DOC_REL_PATHS:
+        doc_path = target_dir / rel_path
+        if not doc_path.is_file():
+            continue
+        original = doc_path.read_text(encoding="utf-8")
+        updated = original
+
+        if rel_path == "docs/technical/tech-stack.md":
+            updated = re.sub(
+                r'^(ecosystem:\s*)["\']?[^"\'\r\n]+["\']?',
+                lambda m: f'{m.group(1)}"{profile["ecosystem"]}"',
+                updated,
+                count=1,
+                flags=re.MULTILINE,
+            )
+
+        for old_str, new_str in replacements:
+            updated = updated.replace(old_str, new_str)
+
+        if updated != original:
+            updated_files.append(rel_path)
+            if not dry_run:
+                doc_path.write_text(updated, encoding="utf-8")
+
+    return updated_files
+
+
+def _register_initial_scaffold_req(
+    target_dir: Path,
+    profile: Dict[str, str],
+    target_version: str,
+    came_from_initial_profile: bool,
+    dry_run: bool = False,
+) -> bool:
+    """Registra REQ-DESK-CORE-001 (packaging-infra) para el scaffold inicial si aun no hay REQs."""
+    pending_file = target_dir / "docs" / "backlog" / "pending.md"
+    if not pending_file.is_file():
+        return False
+
+    pending_txt = pending_file.read_text(encoding="utf-8")
+    pending_stripped = re.sub(r"```.*?```", "", pending_txt, flags=re.DOTALL)
+    has_any_req = bool(re.search(r"###\s*\[REQ-DESK-[^\]]+\]", pending_stripped))
+
+    changelog_file = target_dir / "docs" / "backlog" / "changelog.md"
+    changelog_stripped = ""
+    if changelog_file.is_file():
+        changelog_stripped = re.sub(
+            r"```.*?```", "", changelog_file.read_text(encoding="utf-8"), flags=re.DOTALL
+        )
+    has_core_001 = "REQ-DESK-CORE-001" in pending_stripped or "REQ-DESK-CORE-001" in changelog_stripped
+
+    if has_any_req or has_core_001:
+        return False
+    if not came_from_initial_profile:
+        return False
+
+    artifacts, modules = _discover_scaffold_artifacts(target_dir, profile)
+    if not artifacts:
+        return False
+
+    v_match = re.search(r"##\s+Milestone\s+([^\s\n]+)", pending_txt)
+    effective_milestone = v_match.group(1).strip() if v_match else target_version
+    mod_spans = ", ".join(f"`{m}`" for m in modules)
+    artifact_lines = "\n".join(f"  - `{art}` [NEW]" for art in artifacts)
+
+    req_block = f"""
+### [REQ-DESK-CORE-001] Scaffold inicial de aplicacion ({profile['runtime_label']})
+- **Prioridad:** P1
+- **Tipo:** Feature (MINOR)
+- **Alcance (Scope):** `packaging-infra`
+- **Versión Objetivo:** `{effective_milestone}`
+- **Flujos UX (`UF-*`):** `N/A (packaging-infra)`
+- **Casos de Uso (`UC-*`):** `N/A (packaging-infra)`
+- **Referencias Técnicas:** `docs/technical/tech-stack.md`, `docs/technical/packaging-and-release.md`
+- **Módulos Afectados:** {mod_spans}
+- **Tokens Consumidos:** `color-surface`, `color-primary`, `color-text-main`
+
+#### Fronteras y Artefactos:
+- **Artefactos a Modificar / Crear:**
+{artifact_lines}
+- **Restricciones:**
+  - Alcance limitado al scaffold inicial, manifiesto y configuracion base del stack; sin logica de negocio ni flujos `UF-*`/`UC-*` fuera de fronteras.
+
+#### Criterios de Aceptación:
+- [ ] Scaffold inicial de `{profile['runtime_label']}` compila y arranca correctamente alineado con `.spec/config.yaml` y `docs/technical/tech-stack.md`.
+"""
+
+    if not dry_run:
+        empty_marker_re = re.compile(
+            r"\n?\*\(Sin requerimientos pendientes[^\r\n]*\)\*\s*",
+            re.MULTILINE,
+        )
+        if empty_marker_re.search(pending_txt):
+            updated_pending = empty_marker_re.sub("\n" + req_block, pending_txt, count=1)
+        else:
+            updated_pending = pending_txt.rstrip() + "\n" + req_block
+        pending_file.write_text(updated_pending, encoding="utf-8")
+
+    return True
+
+
+def _refresh_detected_stack(
+    target_dir: Path, dry_run: bool = False, register_scaffold: bool = True
+) -> str:
+    """Re-detecta manifiesto/stack real y sincroniza .spec/config.yaml y tech-stack.md."""
+    initial_profile = _read_initial_profile(target_dir)
     cfg = read_config_settings(target_dir)
+    detection = detect_desktop_ecosystem(target_dir)
+    is_real_stack = detection.get("project_state") != "empty"
+
+    prev_ecosystem = str((initial_profile or {}).get("ecosystem") or cfg["ecosystem"])
+    was_provisional = bool((initial_profile or {}).get("provisional")) or (
+        prev_ecosystem == "avalonia"
+        and not any(
+            not any(part in _SCAFFOLD_SKIP_DIRS for part in p.relative_to(target_dir).parts)
+            for p in target_dir.rglob("*.csproj")
+        )
+    )
+
+    if is_real_stack:
+        profile = detection.get("detected") or build_profile_context(target_dir)
+    else:
+        profile = build_profile_context(target_dir, ecosystem_key=cfg["ecosystem"])
 
     ver_file = target_dir / profile["version_file"]
     detected_ver = (
         extract_version(ver_file, profile["format"]) if ver_file.is_file() else None
     )
     effective_ver = detected_ver or cfg["current_version"]
+    next_ms = cfg["current_milestone"]
+    if detected_ver and cfg["current_version"] == "0.1.0" and detected_ver != "0.1.0":
+        next_ms = compute_next_milestone(detected_ver, cfg["versioning_scheme"])
 
     if not dry_run:
         cfg_path = target_dir / ".spec" / "config.yaml"
@@ -468,7 +752,6 @@ def _refresh_detected_stack(target_dir: Path, dry_run: bool = False) -> str:
                 },
             )
             if detected_ver and cfg["current_version"] == "0.1.0" and detected_ver != "0.1.0":
-                next_ms = compute_next_milestone(detected_ver, cfg["versioning_scheme"])
                 raw = re.sub(
                     r'^current_version:\s*["\']?[^"\'\r\n]+["\']?',
                     f'current_version: "{detected_ver}"',
@@ -487,6 +770,40 @@ def _refresh_detected_stack(target_dir: Path, dry_run: bool = False) -> str:
 
         _update_tech_stack_sync(target_dir / "docs", profile, effective_ver)
 
+    if is_real_stack and profile["ecosystem"] != prev_ecosystem and (
+        was_provisional or initial_profile is not None or prev_ecosystem == "avalonia"
+    ):
+        rehydrated = _rehydrate_starter_docs(
+            target_dir, prev_ecosystem, profile, dry_run=dry_run
+        )
+        if rehydrated:
+            mode_prefix = "[DRY-RUN] " if dry_run else ""
+            print(
+                f"[OK] {mode_prefix}Menciones starter actualizadas al stack real en: "
+                f"{', '.join(rehydrated)}"
+            )
+
+    if is_real_stack and initial_profile is not None and not dry_run:
+        marker = target_dir / ".spec" / ".initial-profile.json"
+        if marker.exists():
+            marker.unlink()
+            print("[OK] Marcador provisional eliminado: .spec/.initial-profile.json")
+
+    if register_scaffold and is_real_stack:
+        registered = _register_initial_scaffold_req(
+            target_dir,
+            profile,
+            next_ms,
+            came_from_initial_profile=(initial_profile is not None),
+            dry_run=dry_run,
+        )
+        if registered:
+            mode_prefix = "[DRY-RUN] " if dry_run else ""
+            print(
+                f"[OK] {mode_prefix}Requerimiento inicial registrado en docs/backlog/pending.md: "
+                "REQ-DESK-CORE-001 (packaging-infra)"
+            )
+
     return (
         f"{profile['runtime_label']} "
         f"({profile['ecosystem']} / {profile['language']} / {profile['ui_toolkit']} / v{effective_ver})"
@@ -499,6 +816,7 @@ def run_update(
     dry_run: bool = False,
     refresh_stack: bool = False,
     ci: Optional[str] = None,
+    register_scaffold: bool = True,
 ) -> bool:
     """Actualiza plantillas, skills, reglas gestionadas y hook pre-commit sin tocar docs/ existentes."""
     target_dir = Path(target_dir).resolve()
@@ -519,7 +837,9 @@ def run_update(
     print(f"\n[INFO] {mode_label}Actualizando desktop-spec en: {target_dir}")
 
     if refresh_stack:
-        stack_summary = _refresh_detected_stack(target_dir, dry_run=dry_run)
+        stack_summary = _refresh_detected_stack(
+            target_dir, dry_run=dry_run, register_scaffold=register_scaffold
+        )
         print(f"[OK] {mode_label}Stack sincronizado en .spec/config.yaml y tech-stack.md: {stack_summary}")
 
     # 1. Blueprints .spec/templates/

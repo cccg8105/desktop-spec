@@ -1,4 +1,5 @@
 import datetime
+import json
 import re
 import shutil
 from pathlib import Path
@@ -166,7 +167,6 @@ def run_init(
         )
 
     current_version = "0.1.0"
-
     if detection.get("version_path"):
         ver_path = Path(detection["version_path"])
         extracted = extract_version(ver_path, profile["format"])
@@ -174,6 +174,7 @@ def run_init(
             current_version = extracted
             print(f"[OK] Version actual detectada en {ver_path.name}: {current_version}")
 
+    selected_ecosystem_explicit = bool(ecosystem)
     if interactive:
         res = _prompt_interactive_options(
             detection,
@@ -188,6 +189,14 @@ def run_init(
         current_version = res["current_version"]
         ci = res.get("ci", ci)
         profile = res["_profile"]
+        selected_ecosystem_explicit = True
+
+    is_provisional = effective_state == "empty" and not selected_ecosystem_explicit
+    if is_provisional:
+        print(
+            "[WARN] Directorio vacio sin manifiestos ni '--ecosystem' explicito: "
+            "se aplica el perfil base provisional 'avalonia' hasta que exista el primer manifiesto del stack elegido."
+        )
 
     if current_version == "0.1.0" and versioning == "calver":
         today_dt = datetime.date.today()
@@ -250,6 +259,21 @@ def run_init(
         config_path.write_text(config_content, encoding="utf-8")
         print("[OK] Configuracion generada: .spec/config.yaml")
 
+    initial_profile_path = spec_dir / ".initial-profile.json"
+    if is_provisional:
+        if not initial_profile_path.exists() or force:
+            payload = {
+                "state": "empty",
+                "provisional": True,
+                "ecosystem": profile["ecosystem"],
+            }
+            initial_profile_path.write_text(
+                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+            )
+            print("[OK] Marcador provisional guardado: .spec/.initial-profile.json")
+    elif force and initial_profile_path.exists():
+        initial_profile_path.unlink()
+
     # 4. .graphifyignore y .gitignore
     gi_src = templates_root / ".graphifyignore"
     gi_dest = target_dir / ".graphifyignore"
@@ -305,8 +329,15 @@ def run_init(
             "y registra 'REQ-DESK-CORE-001' (no requiere 'dspec bootstrap')."
         )
     else:
+        print("[INFO] Proyecto vacio inicializado (flujo recomendado en 3 pasos):")
         print(
-            "[INFO] Proyecto vacio inicializado: tras generar el scaffold nativo, ejecuta "
-            "'desktop-spec update --refresh-stack' para alinear .spec/config.yaml y tech-stack.md."
+            "  1) Crea el scaffold de la app ('cargo init', 'flutter create', 'npm create', etc.)."
+        )
+        print(
+            "  2) Ejecuta 'desktop-spec update --refresh-stack' (o 'dspec update --refresh-stack') "
+            "para rehidratar el stack real y registrar el scaffold inicial."
+        )
+        print(
+            "  3) Ejecuta 'desktop-spec req:new --scaffold-specs' al iniciar la primera funcionalidad."
         )
     print("[INFO] Revisa 'docs/technical/index.md', 'docs/design/index.md' y 'docs/backlog/pending.md'.\n")
