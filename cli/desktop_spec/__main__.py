@@ -153,6 +153,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Genera borradores iniciales UF-* y UC-* referenciados si aun no existen en disco",
     )
+    req_p.add_argument(
+        "--per-file",
+        action="store_true",
+        default=None,
+        help="Crea el requerimiento como archivo individual en docs/backlog/items/REQ-DESK-*.md",
+    )
     req_p.add_argument("--from-audit", dest="from_audit", default=None, help="ID AUDIT-DESK-* a promover")
     req_p.add_argument("--dir", default=".", help="Directorio del proyecto")
 
@@ -182,7 +188,25 @@ def build_parser() -> argparse.ArgumentParser:
     chk_p.add_argument(
         "--security",
         action="store_true",
-        help="Consulta alertas abiertas de Dependabot en GitHub mediante GitHub CLI (gh)",
+        help="Consulta alertas abiertas de Dependabot en GitHub (gh) y ejecuta escaner offline de secretos",
+    )
+    chk_p.add_argument(
+        "--security-offline",
+        action="store_true",
+        default=False,
+        help="Ejecuta escaner local sin red buscando secretos hardcodeados en codigo y configuracion",
+    )
+    chk_p.add_argument(
+        "--audit-deps",
+        action="store_true",
+        default=False,
+        help="Ejecuta auditores nativos locales disponibles (dotnet, pip-audit, cargo audit, npm audit)",
+    )
+    chk_p.add_argument(
+        "--check-boundaries",
+        action="store_true",
+        default=False,
+        help="Verifica fronteras UF/UC e imports entre modulos y capa UI",
     )
     chk_p.add_argument(
         "--warn-only",
@@ -271,6 +295,7 @@ def main() -> None:
             fast_track=args.fast_track,
             from_audit=args.from_audit,
             scaffold_specs=args.scaffold_specs,
+            per_file=args.per_file,
         )
         sys.exit(0 if req_id else 1)
     elif args.command == "sync":
@@ -284,6 +309,9 @@ def main() -> None:
             warn_only=args.warn_only,
             save_baseline=args.save_baseline,
             use_baseline=args.use_baseline,
+            security_offline=args.security_offline,
+            audit_deps=args.audit_deps,
+            check_boundaries=args.check_boundaries,
         )
         sys.exit(0 if ok else 1)
     elif args.command == "resolve":

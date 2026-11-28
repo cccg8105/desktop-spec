@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from desktop_spec.commands.sync_index_cmd import run_sync_index
+from desktop_spec.commands.sync_index_cmd import collect_active_requirements, run_sync_index
 from desktop_spec.common import _clean_yaml_scalar, read_config_settings
 from desktop_spec.detector.version_extractor import (
     _infer_manifest_format,
@@ -132,21 +132,53 @@ def run_resolve(
     pending_content = pending_file.read_text(encoding="utf-8")
     pattern = rf"(###\s*\[{re.escape(req_id)}\].*?)(?=###\s*\[REQ-|\n##\s+Milestone|\Z)"
     match = re.search(pattern, pending_content, re.DOTALL)
-    if not match:
-        print(f"[ERROR] Requerimiento {req_id} no encontrado en docs/backlog/pending.md.")
-        return False
+    source_item_path: Optional[Path] = None
 
-    req_block = re.sub(r"(?:\r?\n---\s*)+\Z", "", match.group(1).strip()).strip()
+    if match:
+        raw_matched_block = match.group(1)
+    else:
+        raw_matched_block = ""
+        for block, item_path in collect_active_requirements(pending_file.parent):
+            if item_path is None:
+                continue
+            if re.match(rf"^###\s*\[{re.escape(req_id)}\](?:\s|$)", block.strip()):
+                raw_matched_block = block
+                source_item_path = item_path
+                break
+        if not raw_matched_block or source_item_path is None:
+            print(
+                f"[ERROR] Requerimiento {req_id} no encontrado en docs/backlog/pending.md ni en docs/backlog/items/."
+            )
+            return False
+
+    req_block = re.sub(r"(?:\r?\n---\s*)+\Z", "", raw_matched_block.strip()).strip()
     v_match = re.search(r"-\s*\*\*Versi[oó]n Objetivo:\*\*\s*`?([^\n`]+)`?", req_block)
     target_version = v_match.group(1).strip() if v_match else "v0.1.0"
     if not target_version.startswith("v"):
         target_version = f"v{target_version}"
 
-    # 1. Retirar de pending.md y sincronizar indice
-    new_pending = pending_content[: match.start()] + pending_content[match.end() :]
-    new_pending = re.sub(r"\n{3,}", "\n\n", new_pending).rstrip() + "\n"
-    pending_file.write_text(new_pending, encoding="utf-8")
-    print(f"[OK] Requerimiento {req_id} retirado de docs/backlog/pending.md")
+    # 1. Retirar de pending.md o de docs/backlog/items/*.md y sincronizar indice
+    if source_item_path is None:
+        new_pending = pending_content[: match.start()] + pending_content[match.end() :]
+        new_pending = re.sub(r"\n{3,}", "\n\n", new_pending).rstrip() + "\n"
+        pending_file.write_text(new_pending, encoding="utf-8")
+        print(f"[OK] Requerimiento {req_id} retirado de docs/backlog/pending.md")
+    else:
+        item_content = source_item_path.read_text(encoding="utf-8")
+        item_match = re.search(pattern, item_content, re.DOTALL)
+        if item_match:
+            new_item = item_content[: item_match.start()] + item_content[item_match.end() :]
+            new_item = re.sub(r"\n{3,}", "\n\n", new_item).strip()
+        else:
+            new_item = ""
+        if re.search(r"###\s*\[REQ-", new_item):
+            source_item_path.write_text(new_item + "\n", encoding="utf-8")
+            print(
+                f"[OK] Requerimiento {req_id} retirado de docs/backlog/items/{source_item_path.name}"
+            )
+        else:
+            source_item_path.unlink()
+            print(f"[OK] Archivo de requerimiento eliminado: docs/backlog/items/{source_item_path.name}")
     run_sync_index(project_root)
 
     # 2. Registrar en changelog.md
@@ -225,6 +257,9 @@ def run_resolve(
                 )
                 config_file.write_text(cfg_txt, encoding="utf-8")
 
+            active_blocks_text = "\n".join(
+                blk for blk, _ in collect_active_requirements(pending_file.parent)
+            )
             current_pending = pending_file.read_text(encoding="utf-8")
             remaining_targets = {
                 (v if v.startswith("v") else f"v{v}").lower()
@@ -232,7 +267,7 @@ def run_resolve(
                     m.strip()
                     for m in re.findall(
                         r"-\s*\*\*Versi[oó]n Objetivo:\*\*\s*`?([^\n`]+)`?",
-                        current_pending,
+                        current_pending + "\n" + active_blocks_text,
                     )
                 )
             }
