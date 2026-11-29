@@ -1,9 +1,9 @@
 # ==============================================================================
-# desktop-spec v0.1.0 - Configuracion del Proyecto (Monolito Modular Nativo)
+# desktop-spec v1.2.0 - Configuracion del Proyecto (Monolito Modular Nativo)
 # ==============================================================================
 
 framework: desktop-spec
-version: "0.1.0"
+version: "1.2.0"
 project_name: "{{PROJECT_NAME}}"
 
 # Perfil de ecosistema desktop nativo detectado o seleccionado en init

@@ -1,4 +1,4 @@
-# desktop-spec v0.1.0 (Estructura Base)
+# desktop-spec v1.2.0 (Estructura Base)
 
 > **Framework y CLI de Especificación Viva para Aplicaciones de Escritorio como Monolito Modular asistidas por Agentes de IA (Spec-Driven Desktop)**
 

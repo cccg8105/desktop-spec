@@ -8,5 +8,5 @@
 ## Release v{{CURRENT_VERSION}} - Linea Base de Especificaciones
 *Fecha de inicializacion: {{TODAY}}*
 
-- **`[INIT]` Adopción de `desktop-spec` v0.1.0**
+- **`[INIT]` Adopción de `desktop-spec` v1.2.0**
   - Configuración inicial de contratos funcionales duales (`UF-*` / `UC-*`), sistema de diseño nativo, pilares técnicos del monolito modular (`{{RUNTIME_LABEL}}`) y gobernanza de backlog (`{{VERSIONING_SCHEME_LABEL}}`).

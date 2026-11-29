@@ -16,6 +16,10 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+---
+
+## [1.2.0] - 2026-11-29
+
 ### Added
 - Estructura inicial del repositorio (`cli/`, `schemas/`, `templates/`, `harnesses/`, `agent-prompts/`, `guides/`, `examples/`, `scripts/`).
 - Definición de arquitectura base en `ARCHITECTURE.md` (enfoque *native-first* para monolitos modulares y frontera estricta entre `UC-*` y `UF-*`).
@@ -35,13 +39,3 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ### Fixed
 - Registro de `CLI_DIR` en `sys.path` en `cli/tests/test_boundary_checker.py` y `cli/tests/test_security_offline.py` para descubrimiento directo con `python -m unittest discover -s cli/tests -v` en CI.
 - Actualización de `vite` de `^5.4.0` a `^6.4.4` en `examples/sample-tauri-desktop/package.json` cerrando las 8 alertas abiertas de Dependabot (`GHSA-4w7w-66w2-5vf9` a `GHSA-9jrq-w75r-8gcw`).
-
----
-
-## [0.1.0] - Planned
-
-### Planned
-- Fase 1: JSON Schemas Draft-07, `.spec/config.yaml` y guías normativas base.
-- Fase 2: Blueprints en `templates/`, `agent-prompts/` y adaptadores `harnesses/`.
-- Fase 3: Motor CLI `desktop-spec` / `dspec` en biblioteca estándar Python.
-- Fase 4: Proyectos piloto nativos, guías operativas en `guides/` y pipelines CI/Release.
