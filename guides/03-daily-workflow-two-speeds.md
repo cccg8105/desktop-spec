@@ -20,7 +20,7 @@
    - Define la lógica de negocio en `UC-*` (`docs/functional/use-cases/`).
    - Mantén la delegación unidireccional: `UF-*` invoca a `UC-*`; `UC-*` nunca importa ni referencia componentes de UI.
 3. **Sincronización y Validación:** `dspec sync && dspec check`
-4. **Implementación y Cierre:** `dspec resolve REQ-DESK-BILLING-001 --bump`
+4. **Pre-Resolve y Cierre:** Revisa las `Referencias Técnicas` del `REQ-DESK-*` antes de `dspec resolve`; actualiza los documentos impactados (`modular-architecture.md`, `windowing-and-os-contracts.md`, `local-persistence.md`, `tech-stack.md`, `packaging-and-release.md`, `tokens-and-themes.md`, manteniendo `## Historial de Revisiones` <= 3 filas) o confirma `Sin impacto tecnico/diseno`. Luego cierra con `dspec resolve REQ-DESK-BILLING-001 --bump`.
 
 ---
 
@@ -34,7 +34,7 @@
    dspec req:new "Corregir bloqueo en hilo UI al exportar CSV" --impact PATCH --module export
    ```
    En modo `PATCH` (o con `--fast-track`), no se exige crear un nuevo `UC-*`.
-3. **Validación y Cierre:** `dspec check --staged` y luego `dspec resolve REQ-DESK-EXPORT-001 --bump`.
+3. **Pre-Resolve y Cierre:** `dspec check --staged`, confirma el checklist `Pre-Resolve` (`Sin impacto tecnico/diseno` o actualiza los documentos impactados) y luego `dspec resolve REQ-DESK-EXPORT-001 --bump`.
 
 ---
 

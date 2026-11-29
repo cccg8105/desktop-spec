@@ -93,10 +93,11 @@ Si una solicitud toca un modulo listado en `docs/functional/index.md` bajo `Modu
 3. **Clasificacion:**
    - Parche SemVer compatible o actualizacion de lockfile sin cambios de API -> **Fast-Track (`PATCH`)** bajo `REQ-DESK-SEC-XXX`.
    - Upgrade `MAJOR` con impacto en codigo fuente o contratos -> escala a **Carril Completo (`/plan` / `/desk-plan`)**.
-4. **Verificacion y Cierre:** Ejecuta el auditor local limpio, corre la suite unitaria/UI, valida con `desktop-spec check --security` (o `dspec check --security`) y cierra con `dspec resolve REQ-DESK-SEC-XXX --bump`.
+4. **Verificacion y Cierre:** Ejecuta el auditor local limpio, corre la suite unitaria/UI, valida con `desktop-spec check --security` (o `dspec check --security`), completa el checklist `Pre-Resolve` (revisa `Referencias Tecnicas` del `REQ-DESK-*` y actualiza los documentos impactados en `docs/technical/` o `docs/design/`, manteniendo `## Historial de Revisiones` <= 3 filas, o confirma explicitamente `Sin impacto tecnico/diseno`) y cierra con `dspec resolve REQ-DESK-SEC-XXX --bump`.
 
 ---
 
 ## CICLO OBLIGATORIO DE REVISIÓN Y GRAPHIFY
 1. **Antes de Editar:** Si existe `graphify-out/graph.json`, consulta nodos y acoplamientos entre modulos (`graphify query` / `graphify path`).
 2. **Al Finalizar Tests:** Revisa el diff (`/code-review`) verificando fronteras `MOD-*`, uso estricto de tokens, ausencia de bloqueos en el hilo UI (`NoMainThreadBlock`) y cumplimiento de criterios, y ejecuta `graphify update` respetando `.graphifyignore`.
+3. **Checklist `Pre-Resolve` (Documentación Técnica y Diseño):** Antes de ejecutar `dspec resolve`, revisa las `Referencias Técnicas` del `REQ-DESK-*` y actualiza los documentos impactados en `docs/technical/` o `docs/design/` (manteniendo `## Historial de Revisiones` <= 3 filas), o confirma explícitamente `Sin impacto técnico/diseño`.

@@ -14,5 +14,6 @@
    - Realiza auditoria del diff (`/code-review`) comprobando ausencia de acoplamiento entre internos de modulos, llamadas de persistencia desde vistas, colores/dimensiones quemadas o bloqueos del hilo UI.
 4. **Cierre, Sync y Graphify:**
    - Marca `[x]` los criterios cumplidos en `docs/backlog/pending.md`, actualiza catálogos afectados (`dspec sync` y `dspec check`) manteniendo tablas *Rolling Window* con maximo 3 filas.
+   - **Pre-Resolve (Documentos Tecnicos y Diseno):** Revisa las `Referencias Tecnicas` del `REQ-DESK-*` antes de `dspec resolve`; actualiza los documentos impactados (`modular-architecture.md`, `windowing-and-os-contracts.md`, `local-persistence.md`, `tech-stack.md`, `packaging-and-release.md`, `tokens-and-themes.md`, manteniendo `## Historial de Revisiones` <= 3 filas) o confirma explicitamente `Sin impacto tecnico/diseno`.
    - Si existe `graphify-out/`, ejecuta `graphify update` respetando `.graphifyignore`.
    - Cierra con `dspec resolve <REQ-DESK-ID>` (o `--bump` cuando complete el hito en `versioning-strategy.md`).
