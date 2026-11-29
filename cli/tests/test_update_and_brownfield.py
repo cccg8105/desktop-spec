@@ -273,7 +273,7 @@ class TestUpdateAndBrownfield(unittest.TestCase):
             )
 
             reqs, ufs, ucs = run_sync_index(repo, export_tokens=True)
-            self.assertEqual((reqs, ufs, ucs), (2, 1, 1))
+            self.assertEqual((reqs, ufs, ucs), (1, 1, 1))
 
             backlog_idx = (repo / "docs" / "backlog" / "index.md").read_text(encoding="utf-8")
             self.assertIn("REQ-DESK-001", backlog_idx)

@@ -181,6 +181,7 @@ def read_config_settings(project_root: Path) -> Dict[str, Any]:
         },
         "modules": ["core"],
         "harnesses": ["antigravity"],
+        "backlog_mode": "single-file",
         "paths": dict(default_paths),
     }
 
@@ -280,6 +281,10 @@ def read_config_settings(project_root: Path) -> Dict[str, Any]:
     paths_sec = parsed_dicts.get("paths", {})
     for pk, pv in paths_sec.items():
         settings["paths"][pk] = pv
+
+    backlog_sec = parsed_dicts.get("backlog", {})
+    if "mode" in backlog_sec and backlog_sec["mode"] in ("single-file", "multi-file"):
+        settings["backlog_mode"] = backlog_sec["mode"]
 
     eco_name = str(settings["ecosystem"])
     if eco_name in _ECOSYSTEM_DEFAULT_EXT:

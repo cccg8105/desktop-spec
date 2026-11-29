@@ -4,8 +4,8 @@ import re
 from pathlib import Path
 from typing import Dict, Optional
 
-from desktop_spec.commands.sync_index_cmd import run_sync_index
-from desktop_spec.common import read_config_settings, slugify
+from desktop_spec.commands.sync_index_cmd import collect_active_requirements, run_sync_index
+from desktop_spec.common import _clean_yaml_scalar, read_config_settings, slugify
 from desktop_spec.detector.ecosystem_detector import build_profile_context
 from desktop_spec.validator.schema_validator import locate_framework_asset
 
@@ -295,6 +295,33 @@ def _scaffold_user_flow_spec(
     return dest.relative_to(project_root).as_posix()
 
 
+def _is_multi_file_backlog(project_root: Path, cfg: Dict) -> bool:
+    """Determina si el backlog usa modo multi-archivo (docs/backlog/items/*.md)."""
+    if cfg.get("backlog_mode") == "multi-file":
+        return True
+    if cfg.get("backlog_mode"):
+        return False
+
+    cfg_file = project_root / ".spec" / "config.yaml"
+    if not cfg_file.is_file():
+        return False
+    raw = cfg_file.read_text(encoding="utf-8", errors="ignore")
+    in_backlog = False
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            in_backlog = bool(re.match(r"^backlog\s*:\s*$", stripped))
+            continue
+        if in_backlog:
+            m = re.match(r"^mode\s*:\s*(.+)$", stripped)
+            if m:
+                return _clean_yaml_scalar(m.group(1)).lower() == "multi-file"
+    return False
+
+
 def run_new_req(
     project_root: Path,
     title: Optional[str] = None,
@@ -309,8 +336,9 @@ def run_new_req(
     fast_track: bool = False,
     from_audit: Optional[str] = None,
     scaffold_specs: bool = False,
+    per_file: Optional[bool] = None,
 ) -> Optional[str]:
-    """Registra un requerimiento REQ-DESK-* en docs/backlog/pending.md y sincroniza indices."""
+    """Registra un requerimiento REQ-DESK-* en pending.md o items/{req_id}.md y sincroniza indices."""
     project_root = Path(project_root).resolve()
     pending_file = project_root / "docs" / "backlog" / "pending.md"
     changelog_file = project_root / "docs" / "backlog" / "changelog.md"
@@ -353,12 +381,20 @@ def run_new_req(
 
     mod_upper = re.sub(r"[^A-Z0-9]", "", module.upper()) or "CORE"
     mod_lower = re.sub(r"[^a-zA-Z0-9_-]", "", module.lower()) or "core"
-    combined = re.sub(r"```.*?```", "", pending_content + "\n" + changelog_content, flags=re.DOTALL)
+    active_blocks = collect_active_requirements(pending_file.parent)
+    extra_blocks_text = "\n".join(block for block, item_path in active_blocks if item_path is not None)
+    combined = re.sub(
+        r"```.*?```",
+        "",
+        pending_content + "\n" + changelog_content + "\n" + extra_blocks_text,
+        flags=re.DOTALL,
+    )
     existing_ids = re.findall(rf"REQ-(?:DESK-)?{mod_upper}-(\d+)", combined)
     next_num = max(int(i) for i in existing_ids) + 1 if existing_ids else 1
     req_id = f"REQ-DESK-{mod_upper}-{next_num:03d}"
 
     cfg = read_config_settings(project_root)
+    use_per_file = bool(per_file) if per_file is not None else _is_multi_file_backlog(project_root, cfg)
     profile = build_profile_context(project_root, ecosystem_key=cfg["ecosystem"])
 
     if not target_version:
@@ -466,7 +502,15 @@ def run_new_req(
 {criteria_block}
 """
 
-    pending_file.write_text(pending_content.rstrip() + "\n" + req_block, encoding="utf-8")
+    if use_per_file:
+        items_dir = pending_file.parent / "items"
+        items_dir.mkdir(parents=True, exist_ok=True)
+        item_file = items_dir / f"{req_id}.md"
+        item_file.write_text(req_block.strip() + "\n", encoding="utf-8")
+        created_target_rel = f"docs/backlog/items/{req_id}.md"
+    else:
+        pending_file.write_text(pending_content.rstrip() + "\n" + req_block, encoding="utf-8")
+        created_target_rel = "docs/backlog/pending.md"
 
     if from_audit and _mark_audit_promoted(project_root, from_audit, req_id):
         print(f"[OK] Estado actualizado en audit-proposals.md: Promovido a {req_id}")
@@ -521,7 +565,7 @@ def run_new_req(
                 print(f"[OK] Borrador UF generado: {created_uf}")
 
     run_sync_index(project_root)
-    print(f"[OK] Requerimiento creado: {req_id} en docs/backlog/pending.md")
+    print(f"[OK] Requerimiento creado: {req_id} en {created_target_rel}")
     if not is_fast_track:
         if not resolved_uf.upper().startswith("N/A") and resolved_uf not in created_specs:
             print(f"[INFO] Crea/actualiza '{resolved_uf}' antes de ejecutar 'desktop-spec check'.")

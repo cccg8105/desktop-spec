@@ -5,7 +5,10 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
+from desktop_spec.commands.sync_index_cmd import collect_active_requirements
 from desktop_spec.common import read_config_settings
+from desktop_spec.security import run_offline_security_audit
+from desktop_spec.validator.boundary_checker import run_boundary_checks
 from desktop_spec.validator.schema_validator import (
     count_rolling_history_rows,
     extract_design_tokens_summary,
@@ -527,19 +530,21 @@ def _validate_backlog(
         errors.append("Falta el archivo obligatorio docs/backlog/pending.md")
         return declared_artifacts, declared_modules, has_active_reqs
 
-    content = pending_file.read_text(encoding="utf-8")
-    stripped_content = re.sub(r"```.*?```", "", content, flags=re.DOTALL)
-    raw_blocks = re.findall(
-        r"(###\s*\[REQ-[^\]]+\].*?)(?=###\s*\[REQ-|\n##\s+Milestone|\Z)",
-        stripped_content,
-        re.DOTALL,
-    )
+    active_items = collect_active_requirements(backlog_dir)
+    raw_blocks = [block for block, _item_path in active_items]
     print(f"[INFO] Requerimientos activos analizados en backlog: {len(raw_blocks)}")
     has_active_reqs = len(raw_blocks) > 0
+    seen_req_ids: Set[str] = set()
 
     for block in raw_blocks:
         req_data = extract_requirement_data(block)
         req_id = req_data["id"] or "REQ-UNKNOWN"
+        if req_id != "REQ-UNKNOWN":
+            if req_id in seen_req_ids:
+                errors.append(
+                    f"{req_id}: identificador duplicado entre pending.md y docs/backlog/items/"
+                )
+            seen_req_ids.add(req_id)
 
         if req_schema:
             errors.extend(validate_against_schema(req_data, req_schema, path=req_id))
@@ -787,6 +792,9 @@ def run_check(
     warn_only: bool = False,
     save_baseline: bool = False,
     use_baseline: bool = True,
+    security_offline: bool = False,
+    audit_deps: bool = False,
+    check_boundaries: bool = False,
 ) -> bool:
     """Ejecuta auditoria integral de especificaciones, esquemas, enlaces, baseline y commits staged."""
     project_root = Path(project_root).resolve()
@@ -839,6 +847,31 @@ def run_check(
 
     if strict_tokens:
         errors.extend(scan_burned_hex_tokens(project_root))
+
+    if check_boundaries:
+        b_errors, b_warnings = run_boundary_checks(
+            project_root, docs_dir, read_config_settings(project_root)
+        )
+        warnings.extend(b_warnings)
+        errors.extend(b_errors)
+
+    if security_offline or audit_deps or check_security:
+        off_errors, off_warnings, off_infos = run_offline_security_audit(
+            project_root,
+            run_secret_scan=(security_offline or check_security),
+            run_dep_audits=audit_deps,
+            staged_only=(
+                check_staged
+                and security_offline
+                and not audit_deps
+                and not check_security
+                and not save_baseline
+            ),
+        )
+        for info_msg in off_infos:
+            print(info_msg)
+        warnings.extend(off_warnings)
+        errors.extend(off_errors)
 
     if check_security:
         sec_errors, sec_warnings, sec_infos = audit_github_dependabot_alerts(project_root)

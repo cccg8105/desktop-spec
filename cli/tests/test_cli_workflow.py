@@ -155,7 +155,7 @@ class TestCliWorkflow(unittest.TestCase):
         self.assertEqual(req_id, "REQ-DESK-CORE-001")
 
         u_cnt, d_cnt, r_cnt = run_sync_index(self.tmp_dir, export_tokens=True)
-        self.assertGreaterEqual(u_cnt, 2)
+        self.assertGreaterEqual(u_cnt, 1)
         self.assertGreaterEqual(r_cnt, 1)
         self.assertTrue((self.tmp_dir / ".spec" / "specs" / "design.tokens.json").exists())
 

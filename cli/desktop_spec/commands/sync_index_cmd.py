@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path
-from typing import List, Set, Tuple
+from typing import List, Optional, Set, Tuple
 
 from desktop_spec.validator.schema_validator import (
     export_w3c_design_tokens,
@@ -109,25 +109,63 @@ def _read_detected_modules(project_root: Path) -> List[str]:
     return sorted(modules)
 
 
+_REQ_BLOCK_RE = re.compile(
+    r"(###\s*\[REQ-[A-Z0-9-]+\].*?)(?=###\s*\[REQ-|\n##\s+Milestone|\Z)",
+    re.DOTALL,
+)
+
+
+def collect_active_requirements(backlog_dir: Path) -> List[Tuple[str, Optional[Path]]]:
+    """Recopila bloques ### [REQ-...] activos desde pending.md y backlog/items/*.md."""
+    results: List[Tuple[str, Optional[Path]]] = []
+    pending_file = backlog_dir / "pending.md"
+    if pending_file.is_file():
+        pending_content = re.sub(
+            r"```.*?```", "", pending_file.read_text(encoding="utf-8"), flags=re.DOTALL
+        )
+        for block in _REQ_BLOCK_RE.findall(pending_content):
+            cleaned = block.strip()
+            if cleaned:
+                results.append((cleaned, None))
+
+    items_dir = backlog_dir / "items"
+    if items_dir.is_dir():
+        for item_path in sorted(items_dir.glob("*.md")):
+            if item_path.name.startswith("_") or item_path.name in ("index.md", "README.md"):
+                continue
+            item_content = re.sub(
+                r"```.*?```", "", item_path.read_text(encoding="utf-8"), flags=re.DOTALL
+            )
+            for block in _REQ_BLOCK_RE.findall(item_content):
+                cleaned = block.strip()
+                if cleaned:
+                    results.append((cleaned, item_path))
+
+    return results
+
+
+def _heading_anchor(text: str) -> str:
+    anchor = re.sub(r"[^a-z0-9\s-]", "", text.lower())
+    return re.sub(r"\s+", "-", anchor.strip())
+
+
 def _sync_backlog_index(docs_dir: Path) -> int:
-    pending_file = docs_dir / "backlog" / "pending.md"
-    backlog_index = docs_dir / "backlog" / "index.md"
-    if not (pending_file.exists() and backlog_index.exists()):
+    backlog_dir = docs_dir / "backlog"
+    backlog_index = backlog_dir / "index.md"
+    if not backlog_index.exists():
         return 0
 
-    pending_content = pending_file.read_text(encoding="utf-8")
-    req_blocks = re.findall(
-        r"(###\s*\[REQ-[A-Z0-9-]+\].*?)(?=###\s*\[REQ-|\n##\s+Milestone|\Z)",
-        pending_content,
-        re.DOTALL,
-    )
+    req_entries = collect_active_requirements(backlog_dir)
 
     rows: List[str] = []
-    for raw_block in req_blocks:
+    seen_ids: Set[str] = set()
+    for raw_block, item_path in req_entries:
         req_data = extract_requirement_data(raw_block)
         req_id = req_data["id"]
-        if not req_id:
+        if not req_id or req_id in seen_ids:
             continue
+        seen_ids.add(req_id)
+
         criteria = req_data["acceptance_criteria"]
         if criteria and all(c["completed"] for c in criteria):
             status = "Completado"
@@ -136,13 +174,19 @@ def _sync_backlog_index(docs_dir: Path) -> int:
         else:
             status = "Pendiente"
 
+        if item_path is not None:
+            req_link = f"./items/{item_path.name}"
+        else:
+            anchor = _heading_anchor(f"{req_id} {req_data['title']}")
+            req_link = f"pending.md#{anchor}"
+
         uf_refs = req_data["references"]["user_flows"]
         uc_refs = req_data["references"]["use_cases"]
         func_parts = [f"`{r}`" for r in (uf_refs + uc_refs)]
         func_disp = ", ".join(func_parts) if func_parts else "`N/A`"
         tech_refs = ", ".join(f"`{t}`" for t in req_data["references"]["technical"]) or "N/A"
         rows.append(
-            f"| `{req_id}` | {req_data['title']} | `{req_data['impact_type'] or 'MINOR'}` | "
+            f"| [`{req_id}`]({req_link}) | {req_data['title']} | `{req_data['impact_type'] or 'MINOR'}` | "
             f"`{req_data['priority'] or 'P2'}` | {status} | {func_disp} | {tech_refs} |"
         )
 
