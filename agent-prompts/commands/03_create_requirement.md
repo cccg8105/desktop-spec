@@ -7,6 +7,7 @@
    - `MAJOR` / `MINOR` -> **Carril Completo** (exige `UF-*` y/o `UC-*` fisicos en disco segun `functional-boundary-guidelines.md`, y referencias tecnicas existentes).
    - `PATCH` -> **Carril Fast-Track** (permite `N/A (PATCH / Fast-Track)` si no cambia contratos funcionales, persistencia ni ventanas).
 2. Asigna un ID unico `REQ-DESK-[DOMINIO]-[NUMERO]` verificando `docs/backlog/pending.md` y `docs/backlog/changelog.md` (o ejecuta `desktop-spec req:new` / `dspec req:new`).
+   - Cuando existan multiples `UF-*` / `UC-*` planificados (por ejemplo, en arranque Greenfield), agrupa las funcionalidades por iteracion (`v0.2.0` para nucleo/MVP, `v0.3.0`, etc.) registrando cada bloque con `dspec req:new ... --version v0.X.0` en `docs/backlog/pending.md` (o `docs/backlog/items/`), de modo que ningun `UF-*` ni `UC-*` quede huerfano sin `REQ-DESK-*`.
 3. Registra el bloque en `docs/backlog/pending.md` respetando el formato exacto:
    - `### [REQ-DESK-DOMINIO-NNN] Titulo`
    - `- **Prioridad:** P1 | P2 | P3`
@@ -25,5 +26,5 @@
      2. Aislamiento del caso minimo reproducible.
      3. Formulacion explicita de hipotesis de causa raiz.
      4. Test de regresion automatizado en rojo antes de editar la implementacion.
-5. Ejecuta `dspec sync` y `dspec check` para validar enlaces, fronteras y esquemas.
+5. Ejecuta `dspec sync` y `dspec check` (o `dspec check --strict-backlog` en CI) para validar enlaces, fronteras, esquemas y ausencia de `UF-*`/`UC-*` huerfanos.
 6. **Gatekeeper:** Presenta el plan acotado (`/plan` o `/desk-plan` en Carril Completo, o resumen de diagnostico y test de regresion en `PATCH`) y **deten la ejecucion** hasta recibir aprobacion explicita del usuario.

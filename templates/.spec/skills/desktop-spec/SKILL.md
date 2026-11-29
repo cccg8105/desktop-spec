@@ -24,6 +24,7 @@ Esta skill gobierna el ciclo completo de ingenieria para aplicaciones de escrito
    - Flujos UX y FSM: `_template_user_flow.md` y `ui-contracts-guidelines.md` (sin SQL ni reglas de negocio).
    - Tokens y Diseno Nativo: `design-guidelines.md` y `_template_design_tokens.md` (`light`, `dark`, `system`, `high-contrast`, densidad desktop).
    - Pilares Tecnicos: `_template_modular_architecture.md`, `_template_windowing_os.md`, `_template_local_persistence.md`, `_template_tech_stack.md`, `_template_packaging_release.md`.
+   - **Cierre de Planificacion Inicial (Greenfield):** La planificacion funcional inicial solo concluye tras registrar todos los `REQ-DESK-*` en `docs/backlog/pending.md` (o `docs/backlog/items/`) con su version de iteracion (`--version v0.2.0`, `v0.3.0`, ...) y confirmar mediante `dspec sync` y `dspec check` (o `dspec check --strict-backlog`) la ausencia de `UF-*`/`UC-*` huerfanos.
 4. **Historial Rolling Window:** Manten maximo **3 filas** en `## Historial de Revisiones (Ultimos Cambios)` de cada documento.
 5. **Fronteras Estrictas y Solo Lectura de Auditoria:** Toca exclusivamente archivos declarados `[NEW]`/`[MODIFY]`/`[DELETE]` en `docs/backlog/pending.md`. Trata `docs/backlog/audit-proposals.md` (`[AUDIT-DESK-*]`) como solo lectura salvo promocion explicita.
 6. **Expansión Progresiva Brownfield:** Si el cambio toca un modulo en `Modulos Legados Detectados` dentro de `docs/functional/index.md`, documenta primero su comportamiento *As-Is* antes de planificar la evolucion *To-Be*.

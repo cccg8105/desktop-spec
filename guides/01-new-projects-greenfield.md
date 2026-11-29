@@ -54,6 +54,13 @@ Para funcionalidades nuevas (`MAJOR` o `MINOR`), documenta:
 - El caso de uso de dominio en `docs/functional/use-cases/UC-CORE-001-*.md`.
 - La frontera unidireccional `UF -> UC` (la vista delega al caso de uso; el dominio nunca importa la vista).
 
+Si planificas múltiples funcionalidades desde el inicio, agrúpalas por iteración (`Version Objetivo`) usando `--version` (y `--scaffold-specs` si deseas generar las plantillas `UF-*`/`UC-*` al instante) para que ninguna especificación funcional quede huérfana:
+
+```bash
+dspec req:new "Núcleo MVP y persistencia local" --impact MINOR --module core --scope full-module --version v0.2.0
+dspec req:new "Exportación de reportes" --impact MINOR --module reports --scope full-module --version v0.3.0 --scaffold-specs
+```
+
 ---
 
 ## 4. Sincronización de Catálogos (`sync`)
@@ -84,6 +91,12 @@ Para validar únicamente archivos en *staging* (como hace el hook `pre-commit`):
 
 ```bash
 dspec check --staged
+```
+
+En CI o al cerrar la planificación inicial Greenfield, exige trazabilidad estricta de backlog para verificar que no existan `UF-*` ni `UC-*` huérfanos sin `REQ-DESK-*`:
+
+```bash
+dspec check --strict-backlog
 ```
 
 ---

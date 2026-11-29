@@ -32,4 +32,5 @@ Esta skill activa el modo de entrevista arquitectonica previa para eliminar ambi
 ## Protocolo de Cierre
 Al despejar las decisiones abiertas:
 1. Resume brevemente los acuerdos alcanzados (alcance `UF->UC`, modulos `MOD-*`, FSM, concurrencia, persistencia y contratos OS).
-2. Formaliza los artefactos afectados (`UC-*`, `UF-*`, `tokens-and-themes.md`, `modular-architecture.md`, `windowing-and-os-contracts.md`, `local-persistence.md`, `tech-stack.md`, `packaging-and-release.md`) y registra el `REQ-DESK-*` en `docs/backlog/pending.md` (o `AUDIT-DESK-*` si es triage Brownfield).
+2. Acuerda explicitamente con el usuario la priorizacion por iteracion (`v0.2.0` para nucleo/MVP, `v0.3.0`, ...) cuando existan multiples `UF-*`/`UC-*`, antes de formalizar los `REQ-DESK-*`.
+3. Formaliza los artefactos afectados (`UC-*`, `UF-*`, `tokens-and-themes.md`, `modular-architecture.md`, `windowing-and-os-contracts.md`, `local-persistence.md`, `tech-stack.md`, `packaging-and-release.md`) y registra cada `REQ-DESK-*` correspondiente en `docs/backlog/pending.md` (o `AUDIT-DESK-*` si es triage Brownfield) sin dejar `UF-*` ni `UC-*` huerfanos.

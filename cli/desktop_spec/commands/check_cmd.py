@@ -322,12 +322,61 @@ def _verify_staged_commits(
                         )
 
 
+def _record_functional_ref(
+    raw_ref: str, covered_paths: Set[str], covered_ids: Set[str]
+) -> None:
+    clean = raw_ref.strip().replace("\\", "/").lstrip("./")
+    if not clean or clean.upper().startswith("N/A"):
+        return
+    covered_paths.add(clean)
+    id_match = re.search(r"\b(U[FC]-[A-Z0-9]+-[0-9]+)\b", clean, re.IGNORECASE)
+    if id_match:
+        covered_ids.add(id_match.group(1).upper())
+
+
+def _collect_covered_functional_refs(docs_dir: Path) -> Tuple[Set[str], Set[str]]:
+    """Recolecta rutas posix e IDs (UF-*, UC-*) referenciados en backlog activo y changelog.md."""
+    covered_paths: Set[str] = set()
+    covered_ids: Set[str] = set()
+    backlog_dir = docs_dir / "backlog"
+
+    for raw_block, _item_path in collect_active_requirements(backlog_dir):
+        req_data = extract_requirement_data(raw_block)
+        for ref in req_data["references"]["user_flows"] + req_data["references"]["use_cases"]:
+            _record_functional_ref(ref, covered_paths, covered_ids)
+
+    changelog_file = backlog_dir / "changelog.md"
+    if changelog_file.is_file():
+        cl_clean = re.sub(
+            r"```.*?```", "", changelog_file.read_text(encoding="utf-8"), flags=re.DOTALL
+        )
+        for block in re.findall(
+            r"(###\s*\[REQ-[A-Z0-9-]+\].*?)(?=###\s*\[REQ-|\n##\s+(?:Milestone|Release)|\Z)",
+            cl_clean,
+            re.DOTALL,
+        ):
+            req_data = extract_requirement_data(block)
+            for ref in req_data["references"]["user_flows"] + req_data["references"]["use_cases"]:
+                _record_functional_ref(ref, covered_paths, covered_ids)
+
+        for path_match in re.findall(
+            r"docs/functional/[^\s`'\"\)\]]+\.md", cl_clean, re.IGNORECASE
+        ):
+            _record_functional_ref(path_match, covered_paths, covered_ids)
+
+        for id_match in re.findall(r"\b(U[FC]-[A-Z0-9]+-[0-9]+)\b", cl_clean, re.IGNORECASE):
+            covered_ids.add(id_match.upper())
+
+    return covered_paths, covered_ids
+
+
 def _validate_functional_docs(
     docs_dir: Path,
     uf_schema: Dict,
     uc_schema: Dict,
     errors: List[str],
     warnings: List[str],
+    strict_backlog: bool = False,
 ) -> None:
     func_dir = docs_dir / "functional"
     func_index = func_dir / "index.md"
@@ -383,6 +432,21 @@ def _validate_functional_docs(
                                 f"El artefacto '{doc.name}' no figura en el sub-indice de {domain_dir.name}"
                             )
 
+    covered_paths, covered_ids = _collect_covered_functional_refs(docs_dir)
+    backlog_target = errors if strict_backlog else warnings
+
+    def _is_spec_covered(spec_path: Path, spec_id: str) -> bool:
+        rel_posix = f"docs/{spec_path.relative_to(docs_dir).as_posix()}"
+        if rel_posix in covered_paths:
+            return True
+        norm_id = spec_id.strip().upper()
+        if norm_id and norm_id in covered_ids:
+            return True
+        stem_m = re.match(r"^(U[FC]-[A-Z0-9]+-[0-9]+)", spec_path.stem, re.IGNORECASE)
+        if stem_m and stem_m.group(1).upper() in covered_ids:
+            return True
+        return False
+
     discovered_uc_ids: Set[str] = set()
     for uc_path in uc_candidates:
         _check_markdown_links(uc_path, errors)
@@ -393,6 +457,15 @@ def _validate_functional_docs(
             discovered_uc_ids.add(str(uc_data["id"]))
         if uc_schema:
             errors.extend(validate_against_schema(uc_data, uc_schema, path=uc_path.name))
+        if str(uc_data.get("status") or "").strip() != "As-Is (Brownfield)":
+            uc_id_val = str(uc_data.get("id") or "").strip()
+            if not _is_spec_covered(uc_path, uc_id_val):
+                rel_posix = f"docs/{uc_path.relative_to(docs_dir).as_posix()}"
+                backlog_target.append(
+                    f"Caso de uso '{rel_posix}' ({uc_id_val or uc_path.stem}) sin requerimiento en "
+                    "backlog (pending.md/items/changelog.md). Registra uno con: "
+                    f"dspec req:new \"<titulo>\" --uc {rel_posix} --version v0.2.0"
+                )
 
     for uf_path in uf_candidates:
         _check_markdown_links(uf_path, errors)
@@ -408,6 +481,16 @@ def _validate_functional_docs(
                 errors.append(
                     f"Integridad referencial rota en '{uf_path.name}': "
                     f"invokes_use_case '{invoked_uc}' no existe entre los casos de uso UC-*.md descubiertos."
+                )
+
+        if str(uf_data.get("status") or "").strip() != "As-Is (Brownfield)":
+            uf_id_val = str(uf_data.get("id") or "").strip()
+            if not _is_spec_covered(uf_path, uf_id_val):
+                rel_posix = f"docs/{uf_path.relative_to(docs_dir).as_posix()}"
+                backlog_target.append(
+                    f"Flujo UX '{rel_posix}' ({uf_id_val or uf_path.stem}) sin requerimiento en "
+                    "backlog (pending.md/items/changelog.md). Registra uno con: "
+                    f"dspec req:new \"<titulo>\" --uf {rel_posix} --version v0.2.0"
                 )
 
 
@@ -795,6 +878,7 @@ def run_check(
     security_offline: bool = False,
     audit_deps: bool = False,
     check_boundaries: bool = False,
+    strict_backlog: bool = False,
 ) -> bool:
     """Ejecuta auditoria integral de especificaciones, esquemas, enlaces, baseline y commits staged."""
     project_root = Path(project_root).resolve()
@@ -812,7 +896,9 @@ def run_check(
     uc_schema = load_json_schema("use-case.schema.json") or {}
     req_schema = load_json_schema("requirement.schema.json") or {}
 
-    _validate_functional_docs(docs_dir, uf_schema, uc_schema, errors, warnings)
+    _validate_functional_docs(
+        docs_dir, uf_schema, uc_schema, errors, warnings, strict_backlog=strict_backlog
+    )
     _validate_design_and_technical_docs(docs_dir, errors, warnings)
     declared_artifacts, declared_modules, has_active_reqs = _validate_backlog(
         project_root, docs_dir, req_schema, errors

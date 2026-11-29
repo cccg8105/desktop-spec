@@ -209,6 +209,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Verifica fronteras UF/UC e imports entre modulos y capa UI",
     )
     chk_p.add_argument(
+        "--strict-backlog",
+        action="store_true",
+        default=False,
+        help="Convierte en error la falta de cobertura de UF-*/UC-* activos en pending.md/changelog.md",
+    )
+    chk_p.add_argument(
         "--warn-only",
         action="store_true",
         default=False,
@@ -312,6 +318,7 @@ def main() -> None:
             security_offline=args.security_offline,
             audit_deps=args.audit_deps,
             check_boundaries=args.check_boundaries,
+            strict_backlog=args.strict_backlog,
         )
         sys.exit(0 if ok else 1)
     elif args.command == "resolve":

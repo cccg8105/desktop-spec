@@ -43,6 +43,7 @@ Consulta `.spec/templates/functional-boundary-guidelines.md` antes de crear espe
 1. **Funcional (`01a_plan_use_case` / `01b_plan_user_flow`):**
    - Crea o actualiza `docs/functional/use-cases/UC-[MOD]-[NUM]-[slug].md` (`.spec/templates/_template_use_case.md`) cuando haya reglas de negocio o persistencia local.
    - Crea o actualiza `docs/functional/user-flows/UF-[MOD]-[NUM]-[slug].md` (`.spec/templates/_template_user_flow.md`) cuando haya interaccion de usuario o ventana, aplicando la Matriz Heuristica FSM (`.spec/templates/ui-contracts-guidelines.md`).
+   - **Cierre de planificacion Greenfield:** Todo `UF-*` y `UC-*` creado en `docs/functional/` debe quedar vinculado a un `REQ-DESK-*` en `docs/backlog/pending.md` (o `docs/backlog/items/`). Al planificar multiples funcionalidades desde un proyecto vacio, propon iteraciones por `Version Objetivo` (`v0.2.0` para nucleo/MVP, `v0.3.0`+ para siguientes entregas) sin dejar especificaciones funcionales huerfanas.
 2. **Diseno Nativo (`02a_plan_tokens_and_themes`):** Actualiza `docs/design/tokens-and-themes.md` (`.spec/templates/_template_design_tokens.md` y `design-guidelines.md`) manteniendo modos `light`, `dark`, `system` y `high-contrast`, densidad desktop (`compact`, `standard`, `comfortable`) y mapeo nativo (XAML/QSS/Compose/Slint).
 3. **Arquitectura Modular (`02b_plan_modular_architecture`):** Actualiza `docs/technical/modular-architecture.md` declarando modulos `MOD-*`, fachadas publicas, dependencia aciclica, Event Bus en memoria y modelo de concurrencia UI Thread vs Background Workers.
 4. **Ventanas, SO y Persistencia (`02c_plan_windowing_and_persistence`):** Actualiza `docs/technical/windowing-and-os-contracts.md` (`WIN-*`, single-instance lock, atajos Win/Linux/macOS, integraciones OS y, para perfiles hibridos WebView, la subseccion opcional de contratos `IPC / FFI`) y `docs/technical/local-persistence.md` (SQLite WAL/SQLCipher/DuckDB, rutas estandar del SO, migraciones on-startup con respaldo previo).
@@ -50,7 +51,7 @@ Consulta `.spec/templates/functional-boundary-guidelines.md` antes de crear espe
 6. **Historial Rolling Window:** Manten `## Historial de Revisiones (Ultimos Cambios)` con un maximo de **3 filas** por documento.
 
 ### Paso 3: Backlog, Tests Spec-First y Gatekeeper (`/plan`)
-1. Registra `[REQ-DESK-DOMINIO-XXX]` en `docs/backlog/pending.md` siguiendo `agent-prompts/commands/03_create_requirement.md` y ejecuta `dspec sync` y `dspec check`.
+1. Registra cada `[REQ-DESK-DOMINIO-XXX]` en `docs/backlog/pending.md` (o `docs/backlog/items/`) siguiendo `agent-prompts/commands/03_create_requirement.md` —para multiples iteraciones en Greenfield usa `dspec req:new ... --version v0.X.0` (`v0.2.0` para nucleo/MVP, `v0.3.0`+ para siguientes entregas)— y valida con `dspec sync` y `dspec check` (o `dspec check --strict-backlog` en CI) que todo `UF-*` y `UC-*` quede vinculado y sin especificaciones funcionales huerfanas.
 2. Genera los esqueletos de prueba *Spec-First* en rojo usando `.spec/templates/_template_domain_test.md` y/o `.spec/templates/_template_ui_test.md`.
 3. Presenta el plan acotado a las fronteras del `REQ-DESK-*` y **deten la ejecucion hasta recibir aprobacion explicita**.
 

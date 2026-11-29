@@ -149,6 +149,22 @@ def _heading_anchor(text: str) -> str:
     return re.sub(r"\s+", "-", anchor.strip())
 
 
+def _version_sort_key(version_str: str) -> Tuple[int, Tuple[int, ...], int, str]:
+    """Genera clave determinista de ordenamiento SemVer ascendente para versiones objetivo."""
+    clean = version_str.strip()
+    if not clean or clean.upper() == "N/A":
+        return (1, (), 1, "")
+    stripped = clean.lstrip("vV")
+    m = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?(.*)$", stripped)
+    if m:
+        major = int(m.group(1))
+        minor = int(m.group(2) or 0)
+        patch = int(m.group(3) or 0)
+        suffix = (m.group(4) or "").strip()
+        return (0, (major, minor, patch), 0 if suffix else 1, suffix.lower())
+    return (1, (), 0, stripped.lower())
+
+
 def _sync_backlog_index(docs_dir: Path) -> int:
     backlog_dir = docs_dir / "backlog"
     backlog_index = backlog_dir / "index.md"
@@ -157,7 +173,8 @@ def _sync_backlog_index(docs_dir: Path) -> int:
 
     req_entries = collect_active_requirements(backlog_dir)
 
-    rows: List[str] = []
+    priority_rank = {"P1": 1, "P2": 2, "P3": 3}
+    sorted_rows: List[Tuple[Tuple[Tuple[int, Tuple[int, ...], int, str], int, str], str]] = []
     seen_ids: Set[str] = set()
     for raw_block, item_path in req_entries:
         req_data = extract_requirement_data(raw_block)
@@ -180,20 +197,28 @@ def _sync_backlog_index(docs_dir: Path) -> int:
             anchor = _heading_anchor(f"{req_id} {req_data['title']}")
             req_link = f"pending.md#{anchor}"
 
+        target_ver = req_data["target_version"] or "N/A"
+        prio = (req_data["priority"] or "P2").upper()
         uf_refs = req_data["references"]["user_flows"]
         uc_refs = req_data["references"]["use_cases"]
         func_parts = [f"`{r}`" for r in (uf_refs + uc_refs)]
         func_disp = ", ".join(func_parts) if func_parts else "`N/A`"
         tech_refs = ", ".join(f"`{t}`" for t in req_data["references"]["technical"]) or "N/A"
-        rows.append(
-            f"| [`{req_id}`]({req_link}) | {req_data['title']} | `{req_data['impact_type'] or 'MINOR'}` | "
-            f"`{req_data['priority'] or 'P2'}` | {status} | {func_disp} | {tech_refs} |"
+        row_str = (
+            f"| [`{req_id}`]({req_link}) | {req_data['title']} | `{target_ver}` | "
+            f"`{req_data['impact_type'] or 'MINOR'}` | "
+            f"`{prio}` | {status} | {func_disp} | {tech_refs} |"
         )
+        sort_key = (_version_sort_key(target_ver), priority_rank.get(prio, 99), req_id)
+        sorted_rows.append((sort_key, row_str))
+
+    sorted_rows.sort(key=lambda item: item[0])
+    rows = [row_str for _, row_str in sorted_rows]
 
     if rows:
         table_md = (
-            "| ID Requerimiento | Titulo | Impacto | Prioridad | Estado | Ref. Funcional | Ref. Tecnica |\n"
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+            "| ID Requerimiento | Titulo | Version | Impacto | Prioridad | Estado | Ref. Funcional | Ref. Tecnica |\n"
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
             + "\n".join(rows)
         )
     else:

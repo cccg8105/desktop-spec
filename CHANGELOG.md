@@ -16,6 +16,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Trazabilidad inversa `UF/UC -> REQ` y planificación multi-iteración de Fase 10 (`Wave 10`): reglas de cierre Greenfield en `AGENTS.md`, `03_create_requirement.md`, `desktop-spec/SKILL.md`, `desk-grill/SKILL.md` y `guides/01-new-projects-greenfield.md` exigiendo vinculación completa de `UF-*`/`UC-*` a `REQ-DESK-*` por versión objetivo; agrupación automática bajo `## Milestone vX.Y.Z` en `new_req_cmd.py`; columna `Version` ordenada por SemVer y prioridad en `sync_index_cmd.py`; y validación inversa en `check_cmd.py` (`[WARN]` por defecto y `--strict-backlog` para CI) excluyendo `As-Is (Brownfield)` (`101/101` pruebas en verde).
+
 ---
 
 ## [1.2.0] - 2026-11-29
