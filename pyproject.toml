@@ -1,6 +1,6 @@
 [project]
 name = "desktop-spec"
-version = "0.1.0"
+version = "1.2.0"
 description = "CLI tool and framework for Spec-Driven Native Desktop Modular Monolith development with AI agents"
 readme = "README.md"
 requires-python = ">=3.9"

@@ -18,7 +18,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install desktop-spec CLI
-        run: python -m pip install --no-cache-dir "git+https://github.com/cccg8105/desktop-spec.git@v{{FRAMEWORK_VERSION}}"
+        run: |
+          python -m pip install --no-cache-dir "git+https://github.com/cccg8105/desktop-spec.git@v{{FRAMEWORK_VERSION}}" || \
+          python -m pip install --no-cache-dir "git+https://github.com/cccg8105/desktop-spec.git@main"
 
       - name: Validate specification integrity
         run: desktop-spec check
