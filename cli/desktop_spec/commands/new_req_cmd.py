@@ -322,6 +322,54 @@ def _is_multi_file_backlog(project_root: Path, cfg: Dict) -> bool:
     return False
 
 
+def _insert_req_under_milestone(pending_content: str, req_block: str, target_version: str) -> str:
+    """Inserta un bloque REQ-DESK-* bajo el encabezado ## Milestone correspondiente."""
+    ver_header = target_version if target_version.startswith("v") else f"v{target_version}"
+    header_re = re.compile(rf"^##\s+Milestone\s+{re.escape(ver_header)}\b[^\n]*", re.MULTILINE)
+    match = header_re.search(pending_content)
+    clean_req = req_block.strip()
+
+    if not match:
+        base = pending_content.rstrip()
+        if base:
+            return f"{base}\n\n---\n\n## Milestone {ver_header}\n\n{clean_req}\n"
+        return f"## Milestone {ver_header}\n\n{clean_req}\n"
+
+    sec_start = match.end()
+    next_ms = re.search(r"\n##\s+Milestone\s+", pending_content[sec_start:])
+    sec_end = sec_start + next_ms.start() if next_ms else len(pending_content)
+
+    section_body = pending_content[sec_start:sec_end]
+    section_body = re.sub(
+        r"^[ \t]*\*\(Sin requerimientos pendientes[^\n]*\)\*[ \t]*\r?\n?",
+        "",
+        section_body,
+        flags=re.MULTILINE,
+    )
+
+    trailing_sep = ""
+    if next_ms:
+        sep_match = re.search(r"\n---\s*\Z", section_body)
+        if sep_match:
+            trailing_sep = "\n\n---"
+            section_body = section_body[:sep_match.start()]
+
+    section_body_clean = section_body.strip()
+    if section_body_clean:
+        new_section = f"\n\n{section_body_clean}\n\n{clean_req}{trailing_sep}"
+    else:
+        new_section = f"\n\n{clean_req}{trailing_sep}"
+
+    if next_ms:
+        return (
+            pending_content[:sec_start]
+            + new_section
+            + "\n"
+            + pending_content[sec_end:]
+        )
+    return pending_content[:sec_start] + new_section + "\n"
+
+
 def run_new_req(
     project_root: Path,
     title: Optional[str] = None,
@@ -509,7 +557,8 @@ def run_new_req(
         item_file.write_text(req_block.strip() + "\n", encoding="utf-8")
         created_target_rel = f"docs/backlog/items/{req_id}.md"
     else:
-        pending_file.write_text(pending_content.rstrip() + "\n" + req_block, encoding="utf-8")
+        updated_pending = _insert_req_under_milestone(pending_content, req_block, target_version)
+        pending_file.write_text(updated_pending, encoding="utf-8")
         created_target_rel = "docs/backlog/pending.md"
 
     if from_audit and _mark_audit_promoted(project_root, from_audit, req_id):
