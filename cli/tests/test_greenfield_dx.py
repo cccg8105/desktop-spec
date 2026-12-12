@@ -230,6 +230,7 @@ class TestGreenfieldDX(unittest.TestCase):
             module="core",
             scope="full-module",
             scaffold_specs=True,
+            with_change_spec=True,
         )
         self.assertEqual(req_id, "REQ-DESK-CORE-001")
 
@@ -308,6 +309,7 @@ flowchart LR
             scope="full-module",
             uf_ref="docs/functional/user-flows/UF-CORE-002-custom-flow.md",
             scaffold_specs=True,
+            with_change_spec=True,
         )
         self.assertEqual(req_id2, "REQ-DESK-CORE-002")
         self.assertEqual(custom_uf.read_text(encoding="utf-8"), custom_uf_content)

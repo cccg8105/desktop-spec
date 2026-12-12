@@ -6,21 +6,55 @@
 
 ---
 
+## Modelo de 3 Capas y Regla "Enriquecer antes de crear"
+
+`desktop-spec` separa la verdad permanente del sistema de los cambios tácticos diarios en tres capas interconectadas:
+
+```mermaid
+flowchart LR
+    Living["Capa 1: Documentos Vivos<br/>UC-*, UF-*, Design, Technical"] <-->|"Referencias y Enriquecimiento<br/>(Pre-Resolve)"| Backlog["Capa 2: Backlog<br/>pending.md / items/*.md<br/>changelog.md"]
+    Backlog <-->|"Vinculo 1:1 (--with-change-spec)<br/>obligatorio en MAJOR/MINOR"| ChangeSpec["Capa 3: Detalle de Cambio<br/>docs/backlog/changes/REQ-*.md"]
+    ChangeSpec -.->|"Delta planificado y /diagnose"| Living
+```
+
+Antes de crear un `UC-*` o `UF-*` nuevo, consulta `docs/functional/index.md`: si el requerimiento extiende reglas, estados FSM o excepciones `[EX-XX]` de un documento existente, enriquece el documento vivo (manteniendo `## Historial de Revisiones` <= 3 filas).
+
+## Flujo de Dos Velocidades (Mermaid)
+
+```mermaid
+flowchart TD
+    Start(["Solicitud / Incidencia"]) --> Classify{"Clasificar impacto<br/>(versioning-strategy.md)"}
+    Classify -->|"MAJOR / MINOR"| FullInit["Consultar docs/functional/index.md<br/>Enriquecer o crear UF-* / UC-*"]
+    FullInit --> FullReq["dspec req:new ... --with-change-spec<br/>(docs/backlog/changes/REQ-*.md obligatorio salvo packaging-infra)"]
+    FullReq --> FullExec["Tests Spec-First -> Implementacion acotada -> dspec check"]
+    FullExec --> FullFeedback["Pre-Resolve: enriquecer Documentos Vivos<br/>(UF-*, UC-*, Design, Technical)"]
+    FullFeedback --> Resolve(["dspec resolve REQ-ID --bump"])
+
+    Classify -->|"PATCH (Fast-Track)"| PatchDiag["/diagnose + test de regresion en rojo"]
+    PatchDiag --> PatchReq["dspec req:new --impact PATCH<br/>(opcional --with-change-spec y --uc/--uf si hay caso borde)"]
+    PatchReq --> PatchExec["Fix minimo -> dspec check --staged"]
+    PatchExec --> PatchFeedback["Pre-Resolve: enriquecer UC-*/UF-* si aplica<br/>o confirmar Sin impacto -> dspec resolve"]
+    PatchFeedback --> Resolve
+```
+
+---
+
 ## 1. Carril Completo (`MAJOR` / `MINOR`)
 
 Úsalo para nuevas funcionalidades, nuevas ventanas/flujos o cambios en contratos de dominio o persistencia local.
 
-1. **Requerimiento:**
+1. **Requerimiento y Detalle de Cambio:**
    ```bash
-   dspec req:new "Agregar facturacion local y exportacion de recibos" --impact MINOR --module billing --scope full-module
+   dspec req:new "Agregar facturacion local y exportacion de recibos" --impact MINOR --module billing --scope full-module --with-change-spec
    ```
-   Esto autogenera el identificador (por ejemplo, `REQ-DESK-BILLING-001`) en `docs/backlog/pending.md`.
-2. **Frontera `UF -> UC`:**
+   Esto autogenera el identificador (por ejemplo, `REQ-DESK-BILLING-001`) en `docs/backlog/pending.md` y su documento táctico en `docs/backlog/changes/REQ-DESK-BILLING-001.md` desde `.spec/templates/_template_change_spec.md`.
+2. **Frontera `UF -> UC` (Enriquecer antes de crear):**
+   - Consulta `docs/functional/index.md` y enriquece los `UF-*`/`UC-*` existentes cuando extiendan flujos o reglas vigentes, o crea nuevos si se trata de una capacidad independiente.
    - Define el flujo de ventana e interacción en `UF-*` (`docs/functional/user-flows/`).
    - Define la lógica de negocio en `UC-*` (`docs/functional/use-cases/`).
    - Mantén la delegación unidireccional: `UF-*` invoca a `UC-*`; `UC-*` nunca importa ni referencia componentes de UI.
-3. **Sincronización y Validación:** `dspec sync && dspec check`
-4. **Implementación y Cierre:** `dspec resolve REQ-DESK-BILLING-001 --bump`
+3. **Sincronización y Validación:** `dspec sync && dspec check` (verifica enlaces, esquemas y la presencia física del `Detalle de Cambio` en `MAJOR`/`MINOR`).
+4. **Pre-Resolve y Cierre:** Antes de `dspec resolve`, confirma o enriquece tanto los documentos vivos funcionales (`UF-*`, `UC-*`) como `tokens-and-themes.md` y las `Referencias Técnicas` (`modular-architecture.md`, `windowing-and-os-contracts.md`, `local-persistence.md`, `tech-stack.md`, `packaging-and-release.md`, manteniendo `## Historial de Revisiones` <= 3 filas), o deja constancia de `Sin impacto`. Luego cierra con `dspec resolve REQ-DESK-BILLING-001 --bump`.
 
 ---
 
@@ -33,8 +67,8 @@
    ```bash
    dspec req:new "Corregir bloqueo en hilo UI al exportar CSV" --impact PATCH --module export
    ```
-   En modo `PATCH` (o con `--fast-track`), no se exige crear un nuevo `UC-*`.
-3. **Validación y Cierre:** `dspec check --staged` y luego `dspec resolve REQ-DESK-EXPORT-001 --bump`.
+   En modo `PATCH` (o con `--fast-track`), no se crean nuevos `UC-*` o `UF-*`; sin embargo, si el fix descubre un caso borde o excepción `[EX-XX]` en un documento existente, puedes vincularlo con `--uc` / `--uf` (y usar `--with-change-spec` opcionalmente para documentar el `/diagnose`).
+3. **Pre-Resolve y Cierre:** `dspec check --staged`, confirma el checklist `Pre-Resolve` (enriqueciendo los documentos vivos vinculados si aplica o confirmando `Sin impacto`) y luego `dspec resolve REQ-DESK-EXPORT-001 --bump`.
 
 ---
 

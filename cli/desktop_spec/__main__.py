@@ -154,6 +154,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Genera borradores iniciales UF-* y UC-* referenciados si aun no existen en disco",
     )
     req_p.add_argument(
+        "--with-change-spec",
+        action="store_true",
+        default=False,
+        help="Genera el documento de Detalle de Cambio en docs/backlog/changes/REQ-*.md",
+    )
+    req_p.add_argument(
         "--per-file",
         action="store_true",
         default=None,
@@ -302,6 +308,7 @@ def main() -> None:
             from_audit=args.from_audit,
             scaffold_specs=args.scaffold_specs,
             per_file=args.per_file,
+            with_change_spec=args.with_change_spec,
         )
         sys.exit(0 if req_id else 1)
     elif args.command == "sync":

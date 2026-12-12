@@ -2,7 +2,7 @@ import datetime
 import os
 import re
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from desktop_spec.commands.sync_index_cmd import collect_active_requirements, run_sync_index
 from desktop_spec.common import _clean_yaml_scalar, read_config_settings, slugify
@@ -295,6 +295,57 @@ def _scaffold_user_flow_spec(
     return dest.relative_to(project_root).as_posix()
 
 
+def _scaffold_change_spec(
+    project_root: Path,
+    req_id: str,
+    impact: str,
+    title: str,
+    today_iso: str,
+) -> Tuple[str, bool]:
+    """Genera el documento de detalle de cambio en docs/backlog/changes/{req_id}.md sin sobrescribir."""
+    rel_path = f"docs/backlog/changes/{req_id}.md"
+    dest = project_root / rel_path
+    if dest.exists():
+        print(f"[INFO] Detalle de cambio existente conservado sin sobrescribir: {rel_path}")
+        return rel_path, False
+
+    safe_title = title.replace('"', "'").strip()
+    raw = _load_blueprint_template(project_root, "_template_change_spec.md")
+    if raw:
+        content = raw
+        content = content.replace("CHG-REQ-DESK-[MODULO]-[NUM]", f"CHG-{req_id}")
+        content = content.replace("REQ-DESK-[MODULO]-[NUM]", req_id)
+        content = content.replace('"[MAJOR | MINOR | PATCH]"', f'"{impact.upper()}"')
+        content = content.replace("[MAJOR | MINOR | PATCH]", impact.upper())
+        content = content.replace("[Titulo del Requerimiento]", safe_title)
+        content = content.replace("YYYY-MM-DD", today_iso)
+    else:
+        content = (
+            "---\n"
+            f"id: CHG-{req_id}\n"
+            f"requirement: {req_id}\n"
+            f'impact_type: "{impact.upper()}"\n'
+            "status: Borrador\n"
+            f"date: {today_iso}\n"
+            "---\n\n"
+            f"# CHG-{req_id}: {safe_title}\n\n"
+            "## 1. Contexto y Objetivo / Diagnostico (/diagnose)\n"
+            "- Describir el objetivo del cambio o diagnostico.\n\n"
+            "## 2. Impacto en Documentos Vivos (Delta)\n\n"
+            "| Documento Vivo | Tipo (`UC`/`UF`/`Design`/`Technical`) | Accion (`Enriquecer`/`Crear`/`Sin impacto`) | Detalle del Delta |\n"
+            "| :--- | :--- | :--- | :--- |\n"
+            "| `N/A` | `Technical` | `Sin impacto` | Pendiente de analisis |\n\n"
+            "## 3. Diseno Tactico y Plan Paso a Paso\n"
+            "1. Plan de implementacion pendiente.\n\n"
+            "## 4. Plan de Pruebas y Riesgos\n"
+            "- Plan de pruebas pendiente.\n"
+        )
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(content, encoding="utf-8")
+    return rel_path, True
+
+
 def _is_multi_file_backlog(project_root: Path, cfg: Dict) -> bool:
     """Determina si el backlog usa modo multi-archivo (docs/backlog/items/*.md)."""
     if cfg.get("backlog_mode") == "multi-file":
@@ -385,6 +436,7 @@ def run_new_req(
     from_audit: Optional[str] = None,
     scaffold_specs: bool = False,
     per_file: Optional[bool] = None,
+    with_change_spec: bool = False,
 ) -> Optional[str]:
     """Registra un requerimiento REQ-DESK-* en pending.md o items/{req_id}.md y sincroniza indices."""
     project_root = Path(project_root).resolve()
@@ -527,6 +579,12 @@ def run_new_req(
             "- [ ] Pruebas unitarias, de arquitectura modular y de UI headless pasando al 100%."
         )
 
+    change_spec_line = (
+        f"\n- **Detalle de Cambio:** `docs/backlog/changes/{req_id}.md`"
+        if with_change_spec
+        else ""
+    )
+
     req_block = f"""
 ### [{req_id}] {title}
 - **Prioridad:** {priority}
@@ -535,7 +593,7 @@ def run_new_req(
 - **Versión Objetivo:** `{target_version}`
 - **Flujos UX (`UF-*`):** `{resolved_uf}`
 - **Casos de Uso (`UC-*`):** `{resolved_uc}`
-- **Referencias Técnicas:** {tech_refs}
+- **Referencias Técnicas:** {tech_refs}{change_spec_line}
 - **Módulos Afectados:** `{mod_lower}`
 - **Tokens Consumidos:** {token_spans}
 
@@ -564,9 +622,20 @@ def run_new_req(
     if from_audit and _mark_audit_promoted(project_root, from_audit, req_id):
         print(f"[OK] Estado actualizado en audit-proposals.md: Promovido a {req_id}")
 
+    today_iso = datetime.date.today().isoformat()
+    if with_change_spec:
+        change_spec_rel, created_cs = _scaffold_change_spec(
+            project_root=project_root,
+            req_id=req_id,
+            impact=impact,
+            title=title,
+            today_iso=today_iso,
+        )
+        if created_cs:
+            print(f"[OK] Detalle de cambio generado: {change_spec_rel}")
+
     created_specs = []
     if scaffold_specs:
-        today_iso = datetime.date.today().isoformat()
         mod_pascal = "".join(p.capitalize() for p in re.split(r"[-_]", mod_lower) if p) or "Core"
         has_uc_path = (
             not resolved_uc.upper().startswith("N/A")

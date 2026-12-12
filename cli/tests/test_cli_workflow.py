@@ -1,3 +1,5 @@
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
@@ -151,6 +153,7 @@ class TestCliWorkflow(unittest.TestCase):
             uf_ref=uf_path.relative_to(self.tmp_dir).as_posix(),
             uc_ref=uc_path.relative_to(self.tmp_dir).as_posix(),
             target_version="v0.2.0",
+            with_change_spec=True,
         )
         self.assertEqual(req_id, "REQ-DESK-CORE-001")
 
@@ -161,7 +164,12 @@ class TestCliWorkflow(unittest.TestCase):
 
         self.assertTrue(run_check(self.tmp_dir))
 
-        self.assertTrue(run_resolve(self.tmp_dir, "REQ-DESK-CORE-001", auto_bump=True))
+        resolve_buf = io.StringIO()
+        with contextlib.redirect_stdout(resolve_buf):
+            self.assertTrue(run_resolve(self.tmp_dir, "REQ-DESK-CORE-001", auto_bump=True))
+        resolve_out = resolve_buf.getvalue()
+        self.assertIn("Checklist Pre-Resolve", resolve_out)
+        self.assertIn("modular-architecture.md", resolve_out)
         pending_txt = (self.tmp_dir / "docs" / "backlog" / "pending.md").read_text(encoding="utf-8")
         changelog_txt = (self.tmp_dir / "docs" / "backlog" / "changelog.md").read_text(encoding="utf-8")
         self.assertNotIn("REQ-DESK-CORE-001", pending_txt)
