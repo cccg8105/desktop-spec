@@ -34,10 +34,32 @@ dspec --version
 | `dspec init` | Inicializa `.spec/`, `docs/`, adaptadores de IDE/CLI y hook `pre-commit`. |
 | `dspec update` | Actualiza blueprints y reglas gestionadas (`--refresh-stack`, `--dry-run`). |
 | `dspec bootstrap` | Escanea un proyecto existente (Brownfield), genera `.spec/bootstrap-report.md` (checklist GPS de 4 fases), sincroniza `SYNC:TECH_STACK`/`modules:` y asegura `docs/backlog/audit-proposals.md`. |
-| `dspec req:new` | Crea un requerimiento `REQ-DESK-*` autogenerado (`--impact MAJOR|MINOR|PATCH`, `--module`, `--scope` o `--from-audit AUDIT-DESK-*`). |
+| `dspec req:new` | Crea un requerimiento `REQ-DESK-*` autogenerado (`--impact MAJOR|MINOR|PATCH`, `--module`, `--scope`, `--with-change-spec` o `--from-audit AUDIT-DESK-*`). |
 | `dspec sync` | Sincroniza `docs/backlog/index.md`, `docs/functional/index.md`, `docs/design/index.md` y exporta tokens con `--export-tokens`. |
-| `dspec check` | Valida esquemas Draft-07, Mermaid, enlaces, Rolling Window y fronteras (`--staged`, `--strict-tokens`, `--security`). |
-| `dspec resolve` | Cierra un `REQ-DESK-*` hacia `changelog.md` y con `--bump` actualiza la versión SemVer en el manifiesto y `.spec/config.yaml`. |
+| `dspec check` | Valida esquemas Draft-07, Mermaid, enlaces, Rolling Window, `Detalle de Cambio` y fronteras (`--staged`, `--strict-tokens`, `--security`). |
+| `dspec resolve` | Emite checklist `Pre-Resolve` (funcional y técnico), cierra un `REQ-DESK-*` hacia `changelog.md` y con `--bump` actualiza la versión SemVer en el manifiesto y `.spec/config.yaml`. |
+
+---
+
+## Modelo de 3 Capas y Flujo de Dos Velocidades
+
+```mermaid
+flowchart LR
+    Living["Documentos Vivos<br/>docs/functional/, design/, technical/"] <-->|"Enriquecimiento y Pre-Resolve"| Backlog["Backlog<br/>pending.md / items/*.md<br/>changelog.md"]
+    Backlog <-->|"--with-change-spec<br/>(obligatorio en MAJOR/MINOR)"| ChangeSpec["Detalle de Cambio<br/>docs/backlog/changes/REQ-*.md"]
+    ChangeSpec -.->|"Delta tactico y /diagnose"| Living
+```
+
+```mermaid
+flowchart TD
+    Req["Solicitud"] --> Gate{"Impacto"}
+    Gate -->|"MAJOR / MINOR"| Full["Enriquecer o crear UF-*/UC-* -> req:new --with-change-spec"]
+    Full --> CheckFull["dspec check -> implementar -> Pre-Resolve (Documentos Vivos)"]
+    CheckFull --> Close(["dspec resolve --bump"])
+    Gate -->|"PATCH"| Patch["/diagnose -> req:new --impact PATCH (opcional --with-change-spec / --uc / --uf)"]
+    Patch --> CheckPatch["Fix minimo -> dspec check --staged -> Pre-Resolve (si aplica)"]
+    CheckPatch --> Close
+```
 
 ---
 

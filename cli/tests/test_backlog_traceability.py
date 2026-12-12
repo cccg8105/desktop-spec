@@ -273,6 +273,7 @@ class TestBacklogTraceability(unittest.TestCase):
                 uc_ref=uc_pending,
                 target_version="v0.2.0",
                 per_file=False,
+                with_change_spec=True,
             )
 
             # 4. Covered via items/*.md
@@ -286,6 +287,7 @@ class TestBacklogTraceability(unittest.TestCase):
                 uf_ref=uf_items,
                 target_version="v0.2.0",
                 per_file=True,
+                with_change_spec=True,
             )
 
             # 5. Covered via changelog.md (and fenced code blocks in changelog must be ignored)

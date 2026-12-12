@@ -153,6 +153,7 @@ class TestCliWorkflow(unittest.TestCase):
             uf_ref=uf_path.relative_to(self.tmp_dir).as_posix(),
             uc_ref=uc_path.relative_to(self.tmp_dir).as_posix(),
             target_version="v0.2.0",
+            with_change_spec=True,
         )
         self.assertEqual(req_id, "REQ-DESK-CORE-001")
 

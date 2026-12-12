@@ -575,6 +575,15 @@ def extract_requirement_data(full_req_block: str) -> Dict[str, Any]:
     tech_match = re.search(r"-\s*\*\*Referencias? T[eé]cnicas?:\*\*\s*(.+)", full_req_block)
     technical_refs = _parse_ref_list(tech_match.group(1)) if tech_match else []
 
+    change_match = re.search(r"-\s*\*\*Detalle de Cambio:\*\*\s*(.+)", full_req_block, re.IGNORECASE)
+    change_refs = _parse_ref_list(change_match.group(1)) if change_match else []
+    raw_cs = change_refs[0].strip("` ").strip() if change_refs else ""
+    change_spec = (
+        ""
+        if not raw_cs or raw_cs.upper() == "N/A" or raw_cs.upper().startswith(("N/A ", "N/A("))
+        else raw_cs
+    )
+
     mods_match = re.search(r"-\s*\*\*M[oó]dulos Afectados:\*\*\s*(.+)", full_req_block)
     affected_modules = _parse_ref_list(mods_match.group(1)) if mods_match else []
 
@@ -621,6 +630,7 @@ def extract_requirement_data(full_req_block: str) -> Dict[str, Any]:
             "user_flows": user_flows,
             "use_cases": use_cases,
             "technical": technical_refs,
+            "change_spec": change_spec,
         },
         "boundaries": {
             "affected_modules": affected_modules,

@@ -681,6 +681,27 @@ def _validate_backlog(
                     f"{req_id}: la Referencia Tecnica '{t_ref}' no existe en disco"
                 )
 
+        change_spec_ref = str(req_data.get("references", {}).get("change_spec") or "").strip()
+        impact_upper = str(req_data.get("impact_type") or "").upper()
+        if (
+            not is_patch
+            and impact_upper in ("MAJOR", "MINOR")
+            and scope != "packaging-infra"
+            and not change_spec_ref
+        ):
+            errors.append(
+                f"{req_id}: impacto '{req_data.get('impact_type')}' exige declarar 'Detalle de Cambio' "
+                f"(usa '--with-change-spec' -> docs/backlog/changes/{req_id}.md)"
+            )
+        if change_spec_ref:
+            cs_path = project_root / change_spec_ref
+            if not cs_path.is_file():
+                errors.append(
+                    f"{req_id}: el Detalle de Cambio '{change_spec_ref}' no existe en disco"
+                )
+            else:
+                _check_markdown_links(cs_path, errors)
+
         for mod in req_data["boundaries"]["affected_modules"]:
             if mod.strip():
                 declared_modules.add(mod.strip())

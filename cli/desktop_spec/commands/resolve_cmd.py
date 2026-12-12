@@ -13,6 +13,7 @@ from desktop_spec.detector.version_extractor import (
     extract_version,
     sync_multi_manifest_versions,
 )
+from desktop_spec.validator.schema_validator import extract_requirement_data
 
 
 _HYBRID_COMPANIONS: Dict[str, List[Tuple[str, str]]] = {
@@ -322,6 +323,14 @@ def run_resolve(
                 print("[OK] Grafo Graphify actualizado (graphify update).")
         except Exception:
             pass
+
+    req_meta = extract_requirement_data(req_block)
+    func_refs = req_meta["references"]["user_flows"] + req_meta["references"]["use_cases"]
+    if func_refs:
+        print(
+            "[INFO] Checklist Pre-Resolve (Documentos Vivos Funcionales a confirmar/enriquecer): "
+            + ", ".join(f"`{r}`" for r in func_refs)
+        )
 
     tech_refs_match = re.search(
         r"-\s*\*\*Referencias?\s+T[eé]cnicas?:\*\*\s*([^\r\n]+)",

@@ -70,6 +70,10 @@
             "type": "string"
           },
           "description": "Lista de documentos tecnicos en docs/technical/ afectados"
+        },
+        "change_spec": {
+          "type": "string",
+          "description": "Ruta al documento de detalle de cambio docs/backlog/changes/REQ-*.md"
         }
       }
     },
