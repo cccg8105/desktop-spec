@@ -110,7 +110,7 @@ desktop-spec/
 ├── CONTRIBUTING.md              # Flujo de ramas, changelog y versionamiento SemVer
 ├── pyproject.toml               # Empaquetado Hatchling (Python >=3.9, stdlib, scripts desktop-spec/dspec)
 ├── .gitignore                   # Exclusiones CLI Python + ecosistemas desktop
-├── .gemini/rules/               # Reglas operativas del propio repositorio para agentes IA
+├── .agents/rules/               # Reglas operativas del propio repositorio para agentes IA
 ├── .github/workflows/           # Pipelines CI y Release del framework
 ├── agent-prompts/               # Protocolo agnóstico AGENTS.md y prompts paso a paso
 ├── schemas/                     # Contratos JSON Schema Draft-07 (sin dependencias)

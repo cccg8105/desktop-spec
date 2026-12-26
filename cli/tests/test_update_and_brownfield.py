@@ -47,9 +47,9 @@ class TestUpdateAndBrownfield(unittest.TestCase):
             self.assertIn("desktop-empty-app", cfg_txt)
 
             # Harnesses y skills
-            self.assertTrue((repo / ".gemini" / "rules" / "desktop-spec.md").is_file())
+            self.assertTrue((repo / ".agents" / "rules" / "desktop-spec.md").is_file())
             self.assertEqual(
-                len(list((repo / ".gemini" / "skills").glob("*/SKILL.md"))),
+                len(list((repo / ".agents" / "skills").glob("*/SKILL.md"))),
                 4,
             )
             self.assertTrue((repo / "CLAUDE.md").is_file())
@@ -466,6 +466,95 @@ class TestUpdateAndBrownfield(unittest.TestCase):
             self.assertIn("lib/ui/billing_cubit.dart", report_txt)
             self.assertIn("lib/data/drift_database.dart", report_txt)
             self.assertIn("1 unit, 0 UI", report_txt)
+
+    def test_update_migrates_legacy_antigravity_paths_safely(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # Escenario 1: legacy con archivos propios del usuario
+            repo = Path(tmp) / "legacy-with-custom"
+            repo.mkdir()
+            run_init(repo, harness="cursor", ci="none")
+
+            legacy_rules = repo / ".gemini" / "rules"
+            legacy_skills = repo / ".gemini" / "skills"
+            legacy_rules.mkdir(parents=True)
+            (legacy_skills / "desktop-spec").mkdir(parents=True)
+            (legacy_skills / "desktop-testing").mkdir(parents=True)
+            (legacy_skills / "custom-skill").mkdir(parents=True)
+
+            legacy_rule_file = legacy_rules / "desktop-spec.md"
+            user_rule_note = "Regla personalizada del proyecto fuera del bloque."
+            legacy_rule_file.write_text(
+                "<!-- DESKTOP-SPEC:START -->\n# Regla antigua\n<!-- DESKTOP-SPEC:END -->\n\n"
+                f"{user_rule_note}\n",
+                encoding="utf-8",
+            )
+            custom_rule_file = legacy_rules / "custom.md"
+            custom_rule_file.write_text("# Custom rule\n", encoding="utf-8")
+            (legacy_skills / "desktop-spec" / "SKILL.md").write_text("old\n", encoding="utf-8")
+            (legacy_skills / "desktop-testing" / "SKILL.md").write_text("old\n", encoding="utf-8")
+            custom_skill_file = legacy_skills / "custom-skill" / "SKILL.md"
+            custom_skill_file.write_text("# Custom skill\n", encoding="utf-8")
+
+            # --dry-run no modifica disco
+            ok_dry = run_update(repo, harness="antigravity", dry_run=True)
+            self.assertTrue(ok_dry)
+            self.assertTrue(legacy_rule_file.is_file())
+            self.assertTrue((legacy_skills / "desktop-spec" / "SKILL.md").is_file())
+            self.assertFalse((repo / ".agents").exists())
+            self.assertTrue(custom_rule_file.is_file())
+            self.assertTrue(custom_skill_file.is_file())
+
+            # Update real (autodeteccion via rutas legacy)
+            ok_real = run_update(repo)
+            self.assertTrue(ok_real)
+
+            new_rule = repo / ".agents" / "rules" / "desktop-spec.md"
+            self.assertTrue(new_rule.is_file())
+            new_rule_txt = new_rule.read_text(encoding="utf-8")
+            self.assertIn(user_rule_note, new_rule_txt)
+            self.assertIn(".agents/skills/", new_rule_txt)
+            self.assertNotIn(".gemini/skills/", new_rule_txt)
+            self.assertEqual(
+                len(list((repo / ".agents" / "skills").glob("*/SKILL.md"))),
+                4,
+            )
+
+            # Solo archivos gestionados eliminados; archivos propios preservados
+            self.assertFalse(legacy_rule_file.exists())
+            self.assertFalse((legacy_skills / "desktop-spec").exists())
+            self.assertFalse((legacy_skills / "desktop-testing").exists())
+            self.assertTrue(custom_rule_file.is_file())
+            self.assertTrue(custom_skill_file.is_file())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Escenario 2: solo artefactos gestionados -> poda directorios .gemini vacios
+            repo = Path(tmp) / "legacy-only-managed"
+            repo.mkdir()
+            run_init(repo, harness="cursor", ci="none")
+
+            legacy_rules = repo / ".gemini" / "rules"
+            legacy_skills = repo / ".gemini" / "skills"
+            legacy_rules.mkdir(parents=True)
+            for sk in ("desktop-spec", "desktop-spec-bootstrap", "desktop-testing", "desktop-release"):
+                (legacy_skills / sk).mkdir(parents=True)
+                (legacy_skills / sk / "SKILL.md").write_text("old\n", encoding="utf-8")
+            (legacy_rules / "desktop-spec.md").write_text(
+                "<!-- DESKTOP-SPEC:START -->\n# Viejo\n<!-- DESKTOP-SPEC:END -->\n\nNota propia.\n",
+                encoding="utf-8",
+            )
+
+            ok = run_update(repo, harness="antigravity")
+            self.assertTrue(ok)
+            self.assertTrue((repo / ".agents" / "rules" / "desktop-spec.md").is_file())
+            self.assertIn(
+                "Nota propia.",
+                (repo / ".agents" / "rules" / "desktop-spec.md").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                len(list((repo / ".agents" / "skills").glob("*/SKILL.md"))),
+                4,
+            )
+            self.assertFalse((repo / ".gemini").exists())
 
 
 if __name__ == "__main__":

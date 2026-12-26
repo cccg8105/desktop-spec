@@ -54,6 +54,7 @@ NON_SOURCE_PREFIXES = (
     ".spec/",
     "tests/",
     "test/",
+    ".agents/",
     ".gemini/",
     ".cursor/",
     ".claude/",

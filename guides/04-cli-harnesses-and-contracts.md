@@ -65,7 +65,7 @@ Todos los esquemas residen en `schemas/` y se validan con el motor interno sin d
 
 `desktop-spec` distribuye reglas, comandos/workflows y skills gestionados para:
 
-- `antigravity` — Google Antigravity (`.gemini/rules/desktop-spec.md`, `.gemini/skills/`)
+- `antigravity` — Google Antigravity (`.agents/rules/desktop-spec.md`, `.agents/skills/`)
 - `claude` — Claude Code (`CLAUDE.md`, `.claude/commands/`, `.claude/skills/`)
 - `cursor` — Cursor (`.cursor/rules/desktop-spec.mdc`, `.cursor/commands/`, `.cursor/skills/`)
 - `windsurf` — Windsurf (`.windsurfrules` en la raíz, `.windsurf/workflows/`, `.windsurf/skills/`)

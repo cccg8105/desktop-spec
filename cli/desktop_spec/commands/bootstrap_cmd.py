@@ -32,6 +32,7 @@ SKIP_DIRS = {
     "coverage",
     "test-results",
     "graphify-out",
+    ".agents",
     ".gemini",
     ".cursor",
     ".claude",

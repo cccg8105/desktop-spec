@@ -26,6 +26,8 @@ from desktop_spec.validator.schema_validator import locate_framework_asset
 
 HARNESS_DETECTION_PATHS: Dict[str, List[Path]] = {
     "antigravity": [
+        Path(".agents/rules/desktop-spec.md"),
+        Path(".agents/skills/desktop-spec"),
         Path(".gemini/rules/desktop-spec.md"),
         Path(".gemini/skills/desktop-spec"),
     ],
@@ -261,18 +263,13 @@ def install_harness_skills(
     }
 
     dest_map = {
-        "antigravity": target_dir / ".gemini" / "skills",
+        "antigravity": target_dir / ".agents" / "skills",
         "cursor": target_dir / ".cursor" / "skills",
         "claude": target_dir / ".claude" / "skills",
         "windsurf": target_dir / ".windsurf" / "skills",
     }
     skills_by_harness = {
-        "antigravity": (
-            "desktop-spec",
-            "desktop-spec-bootstrap",
-            "desktop-testing",
-            "desktop-release",
-        ),
+        "antigravity": ANTIGRAVITY_MANAGED_SKILLS,
         "claude": (
             "desktop-spec",
             "desktop-spec-bootstrap",
@@ -316,6 +313,83 @@ def install_harness_skills(
     return installed_items
 
 
+ANTIGRAVITY_MANAGED_SKILLS: Tuple[str, ...] = (
+    "desktop-spec",
+    "desktop-spec-bootstrap",
+    "desktop-testing",
+    "desktop-release",
+)
+
+
+def migrate_legacy_antigravity_paths(
+    target_dir: Path,
+    managed_skills: Tuple[str, ...] = ANTIGRAVITY_MANAGED_SKILLS,
+    dry_run: bool = False,
+) -> List[str]:
+    """Migra la regla legacy .gemini/rules/desktop-spec.md a .agents/ y limpia solo artefactos gestionados."""
+    logs: List[str] = []
+    prefix = "[DRY-RUN] " if dry_run else ""
+
+    legacy_root = target_dir / ".gemini"
+    legacy_rules_dir = legacy_root / "rules"
+    legacy_skills_dir = legacy_root / "skills"
+    legacy_rule = legacy_rules_dir / "desktop-spec.md"
+    new_rule = target_dir / ".agents" / "rules" / "desktop-spec.md"
+
+    planned_removed = set()
+
+    if legacy_rule.exists():
+        if not new_rule.exists():
+            if not dry_run:
+                new_rule.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(legacy_rule, new_rule)
+            logs.append(
+                f"{prefix}Migracion legacy: .gemini/rules/desktop-spec.md -> .agents/rules/desktop-spec.md"
+            )
+        if dry_run:
+            planned_removed.add(legacy_rule.resolve())
+            logs.append(
+                f"{prefix}Eliminar regla legacy gestionada: .gemini/rules/desktop-spec.md"
+            )
+        else:
+            legacy_rule.unlink()
+            logs.append("Regla legacy gestionada eliminada: .gemini/rules/desktop-spec.md")
+
+    for sk in managed_skills:
+        legacy_skill_dir = legacy_skills_dir / sk
+        if not legacy_skill_dir.exists() and not legacy_skill_dir.is_symlink():
+            continue
+        rel_skill = legacy_skill_dir.relative_to(target_dir).as_posix()
+        if dry_run:
+            planned_removed.add(legacy_skill_dir.resolve())
+            logs.append(f"{prefix}Eliminar skill legacy gestionada: {rel_skill}")
+        else:
+            if legacy_skill_dir.is_dir() and not legacy_skill_dir.is_symlink():
+                shutil.rmtree(legacy_skill_dir)
+            else:
+                legacy_skill_dir.unlink()
+            logs.append(f"Skill legacy gestionada eliminada: {rel_skill}")
+
+    for dir_path in (legacy_rules_dir, legacy_skills_dir, legacy_root):
+        if not dir_path.is_dir():
+            continue
+        rel_dir = dir_path.relative_to(target_dir).as_posix()
+        if dry_run:
+            entries = list(dir_path.iterdir())
+            if all(e.resolve() in planned_removed for e in entries) and (
+                len(entries) == 0 or any(e.resolve() in planned_removed for e in entries)
+            ):
+                planned_removed.add(dir_path.resolve())
+                if entries:
+                    logs.append(f"{prefix}Eliminar directorio legacy vacio: {rel_dir}")
+        else:
+            if not any(dir_path.iterdir()):
+                dir_path.rmdir()
+                logs.append(f"Directorio legacy vacio eliminado: {rel_dir}")
+
+    return logs
+
+
 def install_or_update_harness(
     target_dir: Path,
     templates_root: Path,
@@ -329,7 +403,7 @@ def install_or_update_harness(
     rule_specs: Dict[str, Tuple[Path, Path]] = {
         "antigravity": (
             harnesses_root / "antigravity" / "rules" / "desktop-spec.md",
-            target_dir / ".gemini" / "rules" / "desktop-spec.md",
+            target_dir / ".agents" / "rules" / "desktop-spec.md",
         ),
         "cursor": (
             harnesses_root / "cursor" / "rules" / "desktop-spec.mdc",
@@ -348,6 +422,15 @@ def install_or_update_harness(
     if h_name in rule_specs:
         src_rule, dest_rule = rule_specs[h_name]
         if src_rule.exists():
+            if h_name == "antigravity":
+                legacy_rule = target_dir / ".gemini" / "rules" / "desktop-spec.md"
+                if legacy_rule.is_file() and not dest_rule.exists() and not dry_run:
+                    dest_rule.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(legacy_rule, dest_rule)
+                    logs.append(
+                        "Migracion legacy (preservando contenido propio): "
+                        ".gemini/rules/desktop-spec.md -> .agents/rules/desktop-spec.md"
+                    )
             status = update_managed_markdown(dest_rule, src_rule, dry_run=dry_run)
             logs.append(f"Regla {h_name} ({dest_rule.relative_to(target_dir).as_posix()}): {status}")
 
@@ -370,6 +453,15 @@ def install_or_update_harness(
     skills = install_harness_skills(target_dir, templates_root, h_name, dry_run=dry_run)
     if skills:
         logs.append(f"Skills {h_name}: {', '.join(skills)}")
+
+    if h_name == "antigravity":
+        logs.extend(
+            migrate_legacy_antigravity_paths(
+                target_dir,
+                ANTIGRAVITY_MANAGED_SKILLS,
+                dry_run=dry_run,
+            )
+        )
     return logs
 
 
@@ -447,6 +539,7 @@ _SCAFFOLD_SKIP_DIRS = {
     ".mypy_cache",
     ".gradle",
     ".mvn",
+    ".agents",
     ".gemini",
     ".cursor",
     ".claude",
@@ -873,7 +966,8 @@ def run_update(
     # 3. Harnesses
     for h in target_harnesses:
         for line in install_or_update_harness(target_dir, templates_root, harnesses_root, h, dry_run=dry_run):
-            print(f"[OK] {mode_label}{line}")
+            prefix = "" if line.startswith("[DRY-RUN]") else mode_label
+            print(f"[OK] {prefix}{line}")
 
     # 4. .graphifyignore
     gi_src = templates_root / ".graphifyignore"
