@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "command": "python .spec/hooks/spec_backlog_guard.py --format cursor",
+        "timeout": 10
+      }
+    ]
+  }
+}

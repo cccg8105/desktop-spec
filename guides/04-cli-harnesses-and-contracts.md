@@ -1,6 +1,6 @@
 # Guía 04: Referencia de CLI, Harnesses y Contratos
 
-Referencia técnica de los 7 subcomandos de `desktop-spec` (`dspec`), los 16 ecosistemas soportados, los 9 esquemas JSON Schema Draft-07 y los 4 adaptadores de IDE/CLI.
+Referencia técnica de los 7 subcomandos de `desktop-spec` (`dspec`), los 16 ecosistemas soportados, los 9 esquemas JSON Schema Draft-07 y los 5 adaptadores de IDE/CLI.
 
 > Anterior: [Guía 03: Flujo Diario en Dos Velocidades](03-daily-workflow-two-speeds.md) | Hub: [README.md](../README.md)
 
@@ -61,18 +61,28 @@ Todos los esquemas residen en `schemas/` y se validan con el motor interno sin d
 
 ---
 
-## 4. Adaptadores de Harnesses (4)
+## 4. Adaptadores de Harnesses (5)
 
-`desktop-spec` distribuye reglas, comandos/workflows y skills gestionados para:
+`desktop-spec` distribuye reglas, comandos/workflows, skills y hooks gestionados para:
 
 - `antigravity` — Google Antigravity (`.agents/rules/desktop-spec.md`, `.agents/skills/`, `.agents/hooks.json`, `.agents/hooks/spec_backlog_guard.py`)
-- `claude` — Claude Code (`CLAUDE.md`, `.claude/commands/`, `.claude/skills/`)
-- `cursor` — Cursor (`.cursor/rules/desktop-spec.mdc`, `.cursor/commands/`, `.cursor/skills/`)
+- `claude` — Claude Code (`CLAUDE.md`, `.claude/commands/`, `.claude/skills/`, `.claude/settings.json`, `.spec/hooks/spec_backlog_guard.py`)
+- `cursor` — Cursor (`.cursor/rules/desktop-spec.mdc`, `.cursor/commands/`, `.cursor/skills/`, `.cursor/hooks.json`, `.spec/hooks/spec_backlog_guard.py`)
 - `windsurf` — Windsurf (`.windsurfrules` en la raíz, `.windsurf/workflows/`, `.windsurf/skills/`)
+- `grok` — Grok Build (`.grok/hooks/desktop-spec-backlog-guard.json`, `.spec/hooks/spec_backlog_guard.py`)
 
 ### Defensa en Profundidad (`PreToolUse` -> `pre-commit` -> CI)
 
-En Antigravity, `dspec init` y `dspec update` instalan `.agents/hooks/spec_backlog_guard.py` y fusionan la clave `"desktop-spec-backlog-guard"` en `.agents/hooks.json` preservando hooks propios del usuario y su estado `"enabled"` si fue configurado. Si el `.agents/hooks.json` existente contiene JSON inválido, el CLI emite `[WARN]` y lo conserva intacto.
+`dspec init` y `dspec update` instalan `spec_backlog_guard.py` (en `.spec/hooks/` compartido para Claude Code, Cursor y Grok Build, y en `.agents/hooks/` para Antigravity) y configuran los hooks `PreToolUse` de forma no destructiva:
+
+| Harness | Archivo de Configuración | Flag `--format` | Comportamiento de Salida | Notas |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `.agents/hooks.json` | `antigravity` | Exit `0`, JSON `{"decision": "allow"\|"deny"\|"ask", ...}` | Preserva hooks propios y `"enabled"` booleano. |
+| **Claude Code** | `.claude/settings.json` | `claude` | Exit `0`, JSON `{}` en `allow` o `hookSpecificOutput` en `deny`/`ask` | Preserva `permissions`, `env`, MCPs y hooks ajenos en `hooks.PreToolUse`. |
+| **Cursor** | `.cursor/hooks.json` | `cursor` | Exit `0`, JSON `{"permission": "allow"\|"deny"\|"ask", ...}` | Preserva `"version": 1` y hooks ajenos en `hooks.preToolUse`. |
+| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `grok` | `allow`: exit `0` JSON; `deny`: `stderr` + exit `2`; `ask`: exit `0` JSON | Requiere `/hooks-trust` dentro de Grok Build para habilitar el hook. |
+
+Si un archivo JSON existente (`.agents/hooks.json`, `.claude/settings.json` o `.cursor/hooks.json`) contiene JSON inválido, el CLI emite `[WARN]` y lo conserva intacto. La compuerta opera en modo *fail-open* ante errores de entrada o CLI ausente, y acepta tanto `toolCall.args` (Antigravity) como `tool_input` (Claude Code, Cursor, Grok Build) y `CLAUDE_PROJECT_DIR`.
 
 La compuerta se ejecuta antes de `pre-commit` (`dspec check --staged`) y del pipeline CI (`.github/workflows/desktop-spec-check.yml`), y se configura en `.spec/config.yaml`:
 

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .spec/hooks/spec_backlog_guard.py --format grok",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
