@@ -87,3 +87,26 @@ Ejemplo combinado antes de un release:
 ```bash
 dspec check --strict-tokens --security
 ```
+
+---
+
+## 4. Defensa en Profundidad (3 Capas)
+
+`desktop-spec` protege las fronteras del backlog en tres capas complementarias:
+
+1. **Capa 1 — Hook `PreToolUse` (preventiva en el agente):** En Antigravity, `.agents/hooks.json` ejecuta `.agents/hooks/spec_backlog_guard.py` antes de herramientas de escritura/edición sobre código fuente. La compuerta invoca `dspec check --guard-path <ruta>` y exige: (a) un `REQ-DESK-*` activo en `docs/backlog/pending.md` o `docs/backlog/items/`, (b) la ruta declarada en `Fronteras y Artefactos`, y (c) una `Versión Objetivo` SemVer válida (`vX.Y.Z`, no vacía ni `TBD`).
+2. **Capa 2 — Hook Git `pre-commit` (local):** `.git/hooks/pre-commit` ejecuta `dspec check --staged` bloqueando *commits fantasma* y fugas de módulo antes de confirmar cambios.
+3. **Capa 3 — Pipeline CI (remota):** `.github/workflows/desktop-spec-check.yml` verifica esquemas, fronteras, tokens y backlog en cada Pull Request.
+
+### Configuración de `PreToolUse`
+
+Controla el comportamiento de la Capa 1 desde `.spec/config.yaml`:
+
+```yaml
+hooks:
+  pre_tool_use_mode: deny # deny | ask | off
+```
+
+- `deny` (por defecto): bloquea la edición hasta que el archivo esté cubierto por un `REQ-DESK-*` activo con `Versión Objetivo` SemVer válida.
+- `ask`: solicita confirmación explícita al usuario antes de permitir la edición.
+- `off`: desactiva la compuerta (también puedes usar `"enabled": false` en la clave `"desktop-spec-backlog-guard"` de `.agents/hooks.json`).

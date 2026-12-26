@@ -182,6 +182,7 @@ def read_config_settings(project_root: Path) -> Dict[str, Any]:
         "modules": ["core"],
         "harnesses": ["antigravity"],
         "backlog_mode": "single-file",
+        "hooks": {"pre_tool_use_mode": "deny"},
         "paths": dict(default_paths),
     }
 
@@ -285,6 +286,12 @@ def read_config_settings(project_root: Path) -> Dict[str, Any]:
     backlog_sec = parsed_dicts.get("backlog", {})
     if "mode" in backlog_sec and backlog_sec["mode"] in ("single-file", "multi-file"):
         settings["backlog_mode"] = backlog_sec["mode"]
+
+    hooks_sec = parsed_dicts.get("hooks", {})
+    if "pre_tool_use_mode" in hooks_sec:
+        hook_mode_val = hooks_sec["pre_tool_use_mode"].strip().lower()
+        if hook_mode_val in ("deny", "ask", "off"):
+            settings["hooks"]["pre_tool_use_mode"] = hook_mode_val
 
     eco_name = str(settings["ecosystem"])
     if eco_name in _ECOSYSTEM_DEFAULT_EXT:

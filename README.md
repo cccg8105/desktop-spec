@@ -36,7 +36,7 @@ dspec --version
 | `dspec bootstrap` | Escanea un proyecto existente (Brownfield), genera `.spec/bootstrap-report.md` (checklist GPS de 4 fases), sincroniza `SYNC:TECH_STACK`/`modules:` y asegura `docs/backlog/audit-proposals.md`. |
 | `dspec req:new` | Crea un requerimiento `REQ-DESK-*` autogenerado (`--impact MAJOR|MINOR|PATCH`, `--module`, `--scope`, `--with-change-spec` o `--from-audit AUDIT-DESK-*`). |
 | `dspec sync` | Sincroniza `docs/backlog/index.md`, `docs/functional/index.md`, `docs/design/index.md` y exporta tokens con `--export-tokens`. |
-| `dspec check` | Valida esquemas Draft-07, Mermaid, enlaces, Rolling Window, `Detalle de Cambio` y fronteras (`--staged`, `--strict-tokens`, `--security`). |
+| `dspec check` | Valida esquemas Draft-07, Mermaid, enlaces, Rolling Window, `Detalle de Cambio`, fronteras (`--staged`, `--strict-tokens`, `--security`) y compuerta `PreToolUse` (`--guard-path`, `--hook-mode`). |
 | `dspec resolve` | Emite checklist `Pre-Resolve` (funcional y técnico), cierra un `REQ-DESK-*` hacia `changelog.md` y con `--bump` actualiza la versión SemVer en el manifiesto y `.spec/config.yaml`. |
 
 ---
@@ -70,6 +70,7 @@ flowchart TD
 3. **Monolito Modular con Fronteras Estrictas:** Gobierna la separación entre módulos de dominio (Bounded Contexts, fachadas públicas, Event Bus en memoria) y la capa de presentación (MVVM/MVI, UI Thread vs. Background Workers).
 4. **Doble Eje Funcional Sin Redundancia (`UF-*` vs. `UC-*`):** Mantiene separados los flujos de ventana/interacción (`UF-*`) de los casos de uso de dominio (`UC-*`) bajo una frontera explícita de delegación unidireccional.
 5. **Distribución y Persistencia Local Segura:** Contempla migraciones *on-startup* con backup automático (SQLite/WAL/archivos de proyecto), credenciales en OS Keyring, empaquetado multi-SO, *Code Signing* y *Auto-Update*.
+6. **Defensa en Profundidad en 3 Capas (`PreToolUse` -> `pre-commit` -> CI):** En Antigravity, `.agents/hooks.json` ejecuta `.agents/hooks/spec_backlog_guard.py` (`dspec check --guard-path`) antes de editar código fuente, verificando `REQ-DESK-*` activo, frontera declarada y `Versión Objetivo` SemVer válida (`hooks.pre_tool_use_mode: deny | ask | off` en `.spec/config.yaml`), complementado por `pre-commit` (`--staged`) y CI.
 
 ---
 

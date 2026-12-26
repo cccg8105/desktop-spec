@@ -321,6 +321,52 @@ ANTIGRAVITY_MANAGED_SKILLS: Tuple[str, ...] = (
 )
 
 
+ANTIGRAVITY_MANAGED_HOOK_KEY = "desktop-spec-backlog-guard"
+
+
+def update_antigravity_hooks_json(
+    dest_path: Path, template_path: Path, dry_run: bool = False
+) -> str:
+    """Fusiona la clave gestionada de desktop-spec en .agents/hooks.json sin perder hooks propios."""
+    template_data = json.loads(template_path.read_text(encoding="utf-8"))
+    managed_entry = template_data[ANTIGRAVITY_MANAGED_HOOK_KEY]
+
+    if not dest_path.exists():
+        if not dry_run:
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_text(
+                json.dumps(template_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        return "CREATED"
+
+    try:
+        existing = json.loads(dest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return "SKIPPED_INVALID_JSON"
+
+    if not isinstance(existing, dict):
+        return "SKIPPED_INVALID_JSON"
+
+    new_entry = dict(managed_entry)
+    had_key = ANTIGRAVITY_MANAGED_HOOK_KEY in existing
+    if had_key:
+        prev_entry = existing.get(ANTIGRAVITY_MANAGED_HOOK_KEY)
+        if isinstance(prev_entry, dict) and isinstance(prev_entry.get("enabled"), bool):
+            new_entry["enabled"] = prev_entry["enabled"]
+        status = "UPDATED_KEY"
+    else:
+        status = "MERGED_PRESERVING_USER_HOOKS"
+
+    existing[ANTIGRAVITY_MANAGED_HOOK_KEY] = new_entry
+    if not dry_run:
+        dest_path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    return status
+
+
 def migrate_legacy_antigravity_paths(
     target_dir: Path,
     managed_skills: Tuple[str, ...] = ANTIGRAVITY_MANAGED_SKILLS,
@@ -455,6 +501,36 @@ def install_or_update_harness(
         logs.append(f"Skills {h_name}: {', '.join(skills)}")
 
     if h_name == "antigravity":
+        guard_src = templates_root / ".agents" / "hooks" / "spec_backlog_guard.py"
+        if guard_src.is_file():
+            guard_dest = target_dir / ".agents" / "hooks" / "spec_backlog_guard.py"
+            if not dry_run:
+                guard_dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(guard_src, guard_dest)
+                try:
+                    guard_dest.chmod(
+                        guard_dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+                    )
+                except Exception:
+                    pass
+            logs.append("Hook script antigravity: .agents/hooks/spec_backlog_guard.py")
+
+        hooks_cfg_src = harnesses_root / "antigravity" / "hooks.json"
+        if hooks_cfg_src.is_file():
+            hooks_cfg_dest = target_dir / ".agents" / "hooks.json"
+            merge_status = update_antigravity_hooks_json(
+                hooks_cfg_dest, hooks_cfg_src, dry_run=dry_run
+            )
+            if merge_status == "SKIPPED_INVALID_JSON":
+                logs.append(
+                    "[WARN] Hook config antigravity (.agents/hooks.json): "
+                    "JSON invalido existente (conservado sin sobrescribir)"
+                )
+            else:
+                logs.append(
+                    f"Hook config antigravity (.agents/hooks.json): {merge_status}"
+                )
+
         logs.extend(
             migrate_legacy_antigravity_paths(
                 target_dir,
@@ -966,8 +1042,11 @@ def run_update(
     # 3. Harnesses
     for h in target_harnesses:
         for line in install_or_update_harness(target_dir, templates_root, harnesses_root, h, dry_run=dry_run):
-            prefix = "" if line.startswith("[DRY-RUN]") else mode_label
-            print(f"[OK] {prefix}{line}")
+            if line.startswith("[WARN]"):
+                print(f"{mode_label}{line}")
+            else:
+                prefix = "" if line.startswith("[DRY-RUN]") else mode_label
+                print(f"[OK] {prefix}{line}")
 
     # 4. .graphifyignore
     gi_src = templates_root / ".graphifyignore"
