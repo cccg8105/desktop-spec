@@ -3,7 +3,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from desktop_spec.commands.sync_index_cmd import collect_active_requirements
 from desktop_spec.common import read_config_settings
@@ -54,6 +54,7 @@ NON_SOURCE_PREFIXES = (
     ".spec/",
     "tests/",
     "test/",
+    ".agents/",
     ".gemini/",
     ".cursor/",
     ".claude/",
@@ -88,6 +89,9 @@ ROOT_NON_SOURCE_FILES = {
     "setup.py",
     "build.rs",
 }
+
+SEMVER_TARGET_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+VALID_HOOK_MODES: Tuple[str, ...] = ("deny", "ask", "off")
 
 STRICT_TOKEN_SKIP_DIRS = {
     "node_modules",
@@ -184,6 +188,129 @@ def _is_source_code_path(rel_posix: str) -> bool:
         if low_name in ROOT_NON_SOURCE_FILES or ".config." in low_name:
             return False
     return p.suffix.lower() in DESKTOP_SOURCE_EXTENSIONS
+
+
+def _is_valid_target_version(raw_version: str) -> bool:
+    clean = str(raw_version or "").strip().strip("`")
+    if not clean:
+        return False
+    if clean.upper() in ("TBD", "VX.Y.Z", "X.Y.Z"):
+        return False
+    return bool(SEMVER_TARGET_RE.match(clean))
+
+
+def _normalize_guard_rel_path(project_root: Path, raw_path: str) -> Optional[str]:
+    text = str(raw_path or "").strip()
+    if not text:
+        return None
+    normalized = text.replace("\\", "/")
+    candidate = Path(normalized)
+    try:
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+        else:
+            resolved = (project_root / candidate).resolve()
+        rel = resolved.relative_to(project_root)
+    except (ValueError, OSError):
+        return None
+    rel_posix = rel.as_posix()
+    while rel_posix.startswith("./"):
+        rel_posix = rel_posix[2:]
+    return rel_posix or None
+
+
+def evaluate_guard_path(
+    project_root: Path,
+    raw_path: str,
+    hook_mode: Optional[str] = None,
+) -> Dict[str, str]:
+    """Evalua si la edicion de un archivo cumple la compuerta PreToolUse de backlog."""
+    project_root = Path(project_root).resolve()
+
+    if hook_mode is not None:
+        eff_mode = str(hook_mode).strip().lower()
+    else:
+        cfg = read_config_settings(project_root)
+        eff_mode = str(
+            (cfg.get("hooks") or {}).get("pre_tool_use_mode", "deny")
+        ).strip().lower()
+
+    if eff_mode not in VALID_HOOK_MODES:
+        eff_mode = "deny"
+    if eff_mode == "off":
+        return {"decision": "allow"}
+
+    rel_posix = _normalize_guard_rel_path(project_root, raw_path)
+    if not rel_posix or not _is_source_code_path(rel_posix):
+        return {"decision": "allow"}
+
+    backlog_dir = project_root / "docs" / "backlog"
+    active_items = collect_active_requirements(backlog_dir)
+    active_reqs: List[Dict[str, object]] = []
+    for raw_block, _item_path in active_items:
+        req_data = extract_requirement_data(raw_block)
+        req_id = str(req_data.get("id") or "").strip()
+        if req_id.startswith("REQ-DESK-"):
+            active_reqs.append(req_data)
+
+    if not active_reqs:
+        return {
+            "decision": eff_mode,
+            "reason": (
+                f"Edicion bloqueada sobre '{rel_posix}': no existe ningun requerimiento "
+                "REQ-DESK-* activo en docs/backlog/pending.md ni en docs/backlog/items/. "
+                "Registra uno primero por Fast-Track con "
+                "'dspec req:new \"<desc>\" --module <MOD> --impact PATCH --version vX.Y.Z' "
+                "o por flujo completo con "
+                "'dspec req:new \"<desc>\" --module <MOD> --impact MINOR --version vX.Y.Z --with-change-spec'."
+            ),
+        }
+
+    matching_reqs: List[Dict[str, object]] = []
+    active_ids: List[str] = []
+    for req_data in active_reqs:
+        req_id = str(req_data.get("id") or "").strip()
+        if req_id:
+            active_ids.append(req_id)
+        boundaries = req_data.get("boundaries") or {}
+        artifacts = boundaries.get("artifacts") if isinstance(boundaries, dict) else []
+        declared_paths = {
+            re.sub(r"^(?:\./)+", "", str(art.get("path") or "").replace("\\", "/"))
+            for art in (artifacts or [])
+            if isinstance(art, dict)
+        }
+        if rel_posix in declared_paths:
+            matching_reqs.append(req_data)
+
+    if not matching_reqs:
+        ids_summary = ", ".join(active_ids)
+        return {
+            "decision": eff_mode,
+            "reason": (
+                f"Edicion bloqueada sobre '{rel_posix}': ninguno de los requerimientos activos "
+                f"({ids_summary}) declara '{rel_posix}' en 'Fronteras y Artefactos'. "
+                f"Agrega '{rel_posix}' a la seccion 'Fronteras y Artefactos' de un REQ-DESK-* activo "
+                "o crea uno nuevo con '--version vX.Y.Z'."
+            ),
+        }
+
+    has_valid_version = any(
+        _is_valid_target_version(str(req_data.get("target_version") or ""))
+        for req_data in matching_reqs
+    )
+    if not has_valid_version:
+        matching_ids = ", ".join(str(r.get("id") or "") for r in matching_reqs)
+        return {
+            "decision": eff_mode,
+            "reason": (
+                f"Edicion bloqueada sobre '{rel_posix}': el/los requerimiento(s) coincidente(s) "
+                f"({matching_ids}) no tienen una 'Version Objetivo' SemVer valida "
+                "(no vacia ni 'TBD'/'vX.Y.Z'). Asigna una version SemVer valida (ej. v0.2.0) "
+                "en el campo 'Version Objetivo'."
+            ),
+        }
+
+    return {"decision": "allow"}
 
 
 def scan_burned_hex_tokens(project_root: Path) -> List[str]:
@@ -707,7 +834,7 @@ def _validate_backlog(
                 declared_modules.add(mod.strip())
 
         for art in req_data["boundaries"]["artifacts"]:
-            norm_path = art["path"].replace("\\", "/").lstrip("./")
+            norm_path = re.sub(r"^(?:\./)+", "", art["path"].replace("\\", "/"))
             declared_artifacts.add(norm_path)
             if art["action"] in ("MODIFY", "DELETE") and not (project_root / norm_path).exists():
                 errors.append(

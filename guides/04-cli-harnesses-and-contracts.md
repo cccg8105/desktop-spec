@@ -15,7 +15,7 @@ Referencia técnica de los 7 subcomandos de `desktop-spec` (`dspec`), los 16 eco
 | `bootstrap` | Escanea un proyecto existente (Brownfield), genera `.spec/bootstrap-report.md` (checklist GPS de 4 fases con preservación de `[x]` y `--reset`), actualiza `SYNC:TECH_STACK` y `modules:`, alimenta `PENDING_MODULES` y asegura `docs/backlog/audit-proposals.md`. |
 | `req:new` | Crea un requerimiento `REQ-DESK-*` autogenerado en `docs/backlog/pending.md` (`--impact MAJOR|MINOR|PATCH`, `--module`, `--scope`, `--fast-track` o `--from-audit AUDIT-DESK-*`). |
 | `sync` | Sincroniza `docs/backlog/index.md`, `docs/functional/index.md` y `docs/design/index.md`; con `--export-tokens` exporta `docs/design/tokens-and-themes.md` a `.spec/specs/design.tokens.json` (W3C DTCG). |
-| `check` | Valida enlaces, esquemas JSON Draft-07, diagramas Mermaid, Rolling Window (`<= 3` filas en historial de revisiones) y commits staged (`--staged`, `--strict-tokens`, `--security`). |
+| `check` | Valida enlaces, esquemas JSON Draft-07, diagramas Mermaid, Rolling Window (`<= 3` filas en historial de revisiones), commits staged (`--staged`, `--strict-tokens`, `--security`) y compuerta `PreToolUse` (`--guard-path`, `--hook-mode deny|ask|off`). |
 | `resolve` | Retira un `REQ-DESK-*` de `pending.md`, lo archiva en `docs/backlog/changelog.md`, sincroniza índices y con `--bump` actualiza el manifiesto y `.spec/config.yaml` con protección anti-downgrade (`--force-version`). |
 
 ---
@@ -65,7 +65,20 @@ Todos los esquemas residen en `schemas/` y se validan con el motor interno sin d
 
 `desktop-spec` distribuye reglas, comandos/workflows y skills gestionados para:
 
-- `antigravity` — Google Antigravity (`.gemini/rules/desktop-spec.md`, `.gemini/skills/`)
+- `antigravity` — Google Antigravity (`.agents/rules/desktop-spec.md`, `.agents/skills/`, `.agents/hooks.json`, `.agents/hooks/spec_backlog_guard.py`)
 - `claude` — Claude Code (`CLAUDE.md`, `.claude/commands/`, `.claude/skills/`)
 - `cursor` — Cursor (`.cursor/rules/desktop-spec.mdc`, `.cursor/commands/`, `.cursor/skills/`)
 - `windsurf` — Windsurf (`.windsurfrules` en la raíz, `.windsurf/workflows/`, `.windsurf/skills/`)
+
+### Defensa en Profundidad (`PreToolUse` -> `pre-commit` -> CI)
+
+En Antigravity, `dspec init` y `dspec update` instalan `.agents/hooks/spec_backlog_guard.py` y fusionan la clave `"desktop-spec-backlog-guard"` en `.agents/hooks.json` preservando hooks propios del usuario y su estado `"enabled"` si fue configurado. Si el `.agents/hooks.json` existente contiene JSON inválido, el CLI emite `[WARN]` y lo conserva intacto.
+
+La compuerta se ejecuta antes de `pre-commit` (`dspec check --staged`) y del pipeline CI (`.github/workflows/desktop-spec-check.yml`), y se configura en `.spec/config.yaml`:
+
+```yaml
+hooks:
+  pre_tool_use_mode: deny # deny | ask | off
+```
+
+El flag `--hook-mode deny|ask|off` permite sobrescribir el modo por invocación junto con `dspec check --guard-path <ruta>`, que retorna JSON estricto (`{"decision": "allow"}` o `{"decision": "deny"|"ask", "reason": "..."}`) con código de salida `0`.

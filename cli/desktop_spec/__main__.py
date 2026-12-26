@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 from desktop_spec import __version__
 from desktop_spec.commands.bootstrap_cmd import run_bootstrap
-from desktop_spec.commands.check_cmd import run_check
+from desktop_spec.commands.check_cmd import evaluate_guard_path, run_check
 from desktop_spec.commands.init_cmd import run_init
 from desktop_spec.commands.new_req_cmd import run_new_req
 from desktop_spec.commands.resolve_cmd import run_resolve
@@ -239,6 +240,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=True,
         help="Ignora la linea base guardada al evaluar errores",
     )
+    chk_p.add_argument(
+        "--guard-path",
+        default=None,
+        help="Evalua una ruta de archivo para hooks PreToolUse y emite decision JSON estricta en stdout",
+    )
+    chk_p.add_argument(
+        "--hook-mode",
+        choices=("deny", "ask", "off"),
+        default=None,
+        help="Sobrescribe hooks.pre_tool_use_mode de .spec/config.yaml al usar --guard-path",
+    )
     chk_p.add_argument("--dir", default=".", help="Directorio del proyecto")
 
     res_p = subparsers.add_parser(
@@ -314,6 +326,14 @@ def main() -> None:
     elif args.command == "sync":
         run_sync_index(project_root=project_dir, export_tokens=args.export_tokens)
     elif args.command == "check":
+        if args.guard_path is not None:
+            guard_result = evaluate_guard_path(
+                project_root=project_dir,
+                raw_path=args.guard_path,
+                hook_mode=args.hook_mode,
+            )
+            print(json.dumps(guard_result, ensure_ascii=False))
+            sys.exit(0)
         ok = run_check(
             project_root=project_dir,
             check_staged=args.staged,

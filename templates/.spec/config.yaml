@@ -39,6 +39,10 @@ modules:
 harnesses:
   - antigravity
 
+# Guardrails opcionales de hooks PreToolUse (deny | ask | off)
+hooks:
+  pre_tool_use_mode: deny
+
 # Rutas estandar del framework
 paths:
   user_flows_docs: "docs/functional/user-flows"
