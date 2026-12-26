@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from desktop_spec import __version__
 
-HARNESS_NAMES: Tuple[str, ...] = ("antigravity", "cursor", "claude", "windsurf")
+HARNESS_NAMES: Tuple[str, ...] = ("antigravity", "cursor", "claude", "windsurf", "grok")
 
 SCHEME_LABELS: Dict[str, str] = {
     "semver": "SemVer 2.0.0",

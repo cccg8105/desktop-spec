@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_p = subparsers.add_parser("init", help="Inicializa desktop-spec en el proyecto destino")
     init_p.add_argument(
         "--harness",
-        choices=["all", "antigravity", "cursor", "claude", "windsurf"],
+        choices=["all", "antigravity", "cursor", "claude", "windsurf", "grok"],
         default="all",
         help="Harness de IA a configurar",
     )
@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     upd_p.add_argument(
         "--harness",
-        choices=["all", "antigravity", "cursor", "claude", "windsurf"],
+        choices=["all", "antigravity", "cursor", "claude", "windsurf", "grok"],
         default=None,
         help="Harness a actualizar o agregar (por defecto auto-detecta)",
     )

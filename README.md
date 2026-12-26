@@ -70,7 +70,14 @@ flowchart TD
 3. **Monolito Modular con Fronteras Estrictas:** Gobierna la separación entre módulos de dominio (Bounded Contexts, fachadas públicas, Event Bus en memoria) y la capa de presentación (MVVM/MVI, UI Thread vs. Background Workers).
 4. **Doble Eje Funcional Sin Redundancia (`UF-*` vs. `UC-*`):** Mantiene separados los flujos de ventana/interacción (`UF-*`) de los casos de uso de dominio (`UC-*`) bajo una frontera explícita de delegación unidireccional.
 5. **Distribución y Persistencia Local Segura:** Contempla migraciones *on-startup* con backup automático (SQLite/WAL/archivos de proyecto), credenciales en OS Keyring, empaquetado multi-SO, *Code Signing* y *Auto-Update*.
-6. **Defensa en Profundidad en 3 Capas (`PreToolUse` -> `pre-commit` -> CI):** En Antigravity, `.agents/hooks.json` ejecuta `.agents/hooks/spec_backlog_guard.py` (`dspec check --guard-path`) antes de editar código fuente, verificando `REQ-DESK-*` activo, frontera declarada y `Versión Objetivo` SemVer válida (`hooks.pre_tool_use_mode: deny | ask | off` en `.spec/config.yaml`), complementado por `pre-commit` (`--staged`) y CI.
+6. **Defensa en Profundidad en 3 Capas (`PreToolUse` -> `pre-commit` -> CI):** `spec_backlog_guard.py` (`dspec check --guard-path`) protege ediciones de código fuente verificando `REQ-DESK-*` activo, frontera declarada y `Versión Objetivo` SemVer válida (`hooks.pre_tool_use_mode: deny | ask | off` en `.spec/config.yaml`), complementado por `pre-commit` (`--staged`) y CI.
+
+| Harness | Configuración `PreToolUse` | Script / Flag | Notas |
+| :--- | :--- | :--- | :--- |
+| **Antigravity** | `.agents/hooks.json` | `.agents/hooks/spec_backlog_guard.py --format antigravity` | Fusión segura bajo `desktop-spec-backlog-guard`. |
+| **Claude Code** | `.claude/settings.json` | `.spec/hooks/spec_backlog_guard.py --format claude` | Fusión segura preservando `permissions`, `env`, MCPs y hooks ajenos. |
+| **Cursor** | `.cursor/hooks.json` | `.spec/hooks/spec_backlog_guard.py --format cursor` | Fusión segura preservando `version: 1` y hooks ajenos. |
+| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `.spec/hooks/spec_backlog_guard.py --format grok` | `deny` con `stderr` + exit `2`; ejecutar `/hooks-trust` para habilitarlo. |
 
 ---
 
@@ -81,7 +88,7 @@ flowchart TD
 | [Guía 01: Proyectos Nuevos (Greenfield)](guides/01-new-projects-greenfield.md) | Flujo `init` -> `req:new` -> `sync` -> `check` -> `resolve --bump`. |
 | [Guía 02: Proyectos Existentes (Brownfield)](guides/02-existing-projects-brownfield.md) | Flujo `init` -> `bootstrap` (`.spec/bootstrap-report.md`) -> expansión Just-In-Time -> `audit-proposals.md`. |
 | [Guía 03: Flujo Diario en Dos Velocidades](guides/03-daily-workflow-two-speeds.md) | Carril completo (`MAJOR`/`MINOR` con frontera `UF -> UC`) vs. Fast-Track (`PATCH` con `/diagnose`), `--staged`, `--strict-tokens` y `--security`. |
-| [Guía 04: CLI, Harnesses y Contratos](guides/04-cli-harnesses-and-contracts.md) | Referencia de los 7 subcomandos, 16 ecosistemas soportados, 9 JSON Schemas Draft-07 y 4 adaptadores. |
+| [Guía 04: CLI, Harnesses y Contratos](guides/04-cli-harnesses-and-contracts.md) | Referencia de los 7 subcomandos, 16 ecosistemas soportados, 9 JSON Schemas Draft-07 y 5 adaptadores. |
 | [Piloto .NET Desktop](examples/sample-dotnet-desktop/) | Proyecto de referencia en C# / .NET validado con `dspec check`. |
 | [Piloto PySide6 Desktop](examples/sample-pyside6-desktop/) | Proyecto de referencia en Python PySide6 validado con `dspec check`. |
 | [Piloto Tauri Desktop](examples/sample-tauri-desktop/) | Proyecto de referencia híbrido en Tauri (Rust + WebView) validado con `dspec check`. |

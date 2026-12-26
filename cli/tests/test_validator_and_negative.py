@@ -41,7 +41,7 @@ class TestCommonAndConfig(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_constants_slugify_and_render_placeholders(self):
-        self.assertEqual(HARNESS_NAMES, ("antigravity", "cursor", "claude", "windsurf"))
+        self.assertEqual(HARNESS_NAMES, ("antigravity", "cursor", "claude", "windsurf", "grok"))
         self.assertEqual(
             SCHEME_LABELS,
             {

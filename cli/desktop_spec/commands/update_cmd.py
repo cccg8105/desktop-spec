@@ -44,6 +44,9 @@ HARNESS_DETECTION_PATHS: Dict[str, List[Path]] = {
         Path(".windsurf/workflows/desk-plan.md"),
         Path(".windsurf/skills/desktop-spec"),
     ],
+    "grok": [
+        Path(".grok/hooks/desktop-spec-backlog-guard.json"),
+    ],
 }
 
 
@@ -322,6 +325,188 @@ ANTIGRAVITY_MANAGED_SKILLS: Tuple[str, ...] = (
 
 
 ANTIGRAVITY_MANAGED_HOOK_KEY = "desktop-spec-backlog-guard"
+GUARD_SCRIPT_NAME = "spec_backlog_guard.py"
+
+
+def _copy_guard_script(dest_path: Path, src_path: Path, dry_run: bool = False) -> None:
+    if dry_run:
+        return
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src_path, dest_path)
+    try:
+        dest_path.chmod(
+            dest_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+        )
+    except Exception:
+        pass
+
+
+def _install_shared_guard_script(
+    target_dir: Path, templates_root: Path, dry_run: bool = False
+) -> Optional[str]:
+    guard_src = templates_root / ".spec" / "hooks" / GUARD_SCRIPT_NAME
+    if not guard_src.is_file():
+        return None
+    guard_dest = target_dir / ".spec" / "hooks" / GUARD_SCRIPT_NAME
+    _copy_guard_script(guard_dest, guard_src, dry_run=dry_run)
+    return f".spec/hooks/{GUARD_SCRIPT_NAME}"
+
+
+def _is_claude_managed_hook_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    nested = entry.get("hooks")
+    if not isinstance(nested, list):
+        return False
+    for hook in nested:
+        if isinstance(hook, dict) and GUARD_SCRIPT_NAME in str(hook.get("command", "")):
+            return True
+    return False
+
+
+def update_claude_hooks_json(
+    dest_path: Path, template_path: Path, dry_run: bool = False
+) -> str:
+    """Fusiona el hook PreToolUse de desktop-spec en .claude/settings.json preservando claves ajenas."""
+    template_data = json.loads(template_path.read_text(encoding="utf-8"))
+    managed_entry = template_data["hooks"]["PreToolUse"][0]
+
+    if not dest_path.exists():
+        if not dry_run:
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_text(
+                json.dumps(template_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        return "CREATED"
+
+    try:
+        existing = json.loads(dest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return "SKIPPED_INVALID_JSON"
+
+    if not isinstance(existing, dict):
+        return "SKIPPED_INVALID_JSON"
+
+    hooks_section = existing.get("hooks")
+    if hooks_section is None:
+        hooks_section = {}
+        existing["hooks"] = hooks_section
+    elif not isinstance(hooks_section, dict):
+        return "SKIPPED_INVALID_JSON"
+
+    pre_tool_use = hooks_section.get("PreToolUse")
+    if pre_tool_use is None:
+        pre_tool_use = []
+        hooks_section["PreToolUse"] = pre_tool_use
+    elif not isinstance(pre_tool_use, list):
+        return "SKIPPED_INVALID_JSON"
+
+    new_list: List[Any] = []
+    replaced = False
+    for entry in pre_tool_use:
+        if _is_claude_managed_hook_entry(entry):
+            if not replaced:
+                new_list.append(managed_entry)
+                replaced = True
+        else:
+            new_list.append(entry)
+
+    if not replaced:
+        new_list.append(managed_entry)
+        status = "MERGED_PRESERVING_USER_HOOKS"
+    else:
+        status = "UPDATED_ENTRY"
+
+    hooks_section["PreToolUse"] = new_list
+    if not dry_run:
+        dest_path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    return status
+
+
+def _is_cursor_managed_hook_entry(entry: Any) -> bool:
+    return isinstance(entry, dict) and GUARD_SCRIPT_NAME in str(entry.get("command", ""))
+
+
+def update_cursor_hooks_json(
+    dest_path: Path, template_path: Path, dry_run: bool = False
+) -> str:
+    """Fusiona el hook preToolUse de desktop-spec en .cursor/hooks.json preservando hooks ajenos."""
+    template_data = json.loads(template_path.read_text(encoding="utf-8"))
+    managed_entry = template_data["hooks"]["preToolUse"][0]
+
+    if not dest_path.exists():
+        if not dry_run:
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_text(
+                json.dumps(template_data, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        return "CREATED"
+
+    try:
+        existing = json.loads(dest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return "SKIPPED_INVALID_JSON"
+
+    if not isinstance(existing, dict):
+        return "SKIPPED_INVALID_JSON"
+
+    if "version" not in existing:
+        existing["version"] = template_data.get("version", 1)
+
+    hooks_section = existing.get("hooks")
+    if hooks_section is None:
+        hooks_section = {}
+        existing["hooks"] = hooks_section
+    elif not isinstance(hooks_section, dict):
+        return "SKIPPED_INVALID_JSON"
+
+    pre_tool_use = hooks_section.get("preToolUse")
+    if pre_tool_use is None:
+        pre_tool_use = []
+        hooks_section["preToolUse"] = pre_tool_use
+    elif not isinstance(pre_tool_use, list):
+        return "SKIPPED_INVALID_JSON"
+
+    new_list: List[Any] = []
+    replaced = False
+    for entry in pre_tool_use:
+        if _is_cursor_managed_hook_entry(entry):
+            if not replaced:
+                new_list.append(managed_entry)
+                replaced = True
+        else:
+            new_list.append(entry)
+
+    if not replaced:
+        new_list.append(managed_entry)
+        status = "MERGED_PRESERVING_USER_HOOKS"
+    else:
+        status = "UPDATED_ENTRY"
+
+    hooks_section["preToolUse"] = new_list
+    if not dry_run:
+        dest_path.write_text(
+            json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    return status
+
+
+def install_grok_hooks_json(
+    dest_path: Path, template_path: Path, dry_run: bool = False
+) -> str:
+    """Escribe o actualiza el archivo dedicado de hook PreToolUse para Grok Build."""
+    existed = dest_path.exists()
+    content = template_path.read_text(encoding="utf-8")
+    if not dry_run:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_text(content, encoding="utf-8")
+    return "UPDATED" if existed else "CREATED"
 
 
 def update_antigravity_hooks_json(
@@ -504,15 +689,7 @@ def install_or_update_harness(
         guard_src = templates_root / ".agents" / "hooks" / "spec_backlog_guard.py"
         if guard_src.is_file():
             guard_dest = target_dir / ".agents" / "hooks" / "spec_backlog_guard.py"
-            if not dry_run:
-                guard_dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(guard_src, guard_dest)
-                try:
-                    guard_dest.chmod(
-                        guard_dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
-                    )
-                except Exception:
-                    pass
+            _copy_guard_script(guard_dest, guard_src, dry_run=dry_run)
             logs.append("Hook script antigravity: .agents/hooks/spec_backlog_guard.py")
 
         hooks_cfg_src = harnesses_root / "antigravity" / "hooks.json"
@@ -538,6 +715,57 @@ def install_or_update_harness(
                 dry_run=dry_run,
             )
         )
+    elif h_name == "claude":
+        shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
+        if shared_rel:
+            logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        hooks_cfg_src = harnesses_root / "claude" / "settings.hooks.json"
+        if hooks_cfg_src.is_file():
+            hooks_cfg_dest = target_dir / ".claude" / "settings.json"
+            merge_status = update_claude_hooks_json(
+                hooks_cfg_dest, hooks_cfg_src, dry_run=dry_run
+            )
+            if merge_status == "SKIPPED_INVALID_JSON":
+                logs.append(
+                    "[WARN] Hook config claude (.claude/settings.json): "
+                    "JSON invalido existente (conservado sin sobrescribir)"
+                )
+            else:
+                logs.append(
+                    f"Hook config claude (.claude/settings.json): {merge_status}"
+                )
+    elif h_name == "cursor":
+        shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
+        if shared_rel:
+            logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        hooks_cfg_src = harnesses_root / "cursor" / "hooks.json"
+        if hooks_cfg_src.is_file():
+            hooks_cfg_dest = target_dir / ".cursor" / "hooks.json"
+            merge_status = update_cursor_hooks_json(
+                hooks_cfg_dest, hooks_cfg_src, dry_run=dry_run
+            )
+            if merge_status == "SKIPPED_INVALID_JSON":
+                logs.append(
+                    "[WARN] Hook config cursor (.cursor/hooks.json): "
+                    "JSON invalido existente (conservado sin sobrescribir)"
+                )
+            else:
+                logs.append(
+                    f"Hook config cursor (.cursor/hooks.json): {merge_status}"
+                )
+    elif h_name == "grok":
+        shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
+        if shared_rel:
+            logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        hooks_cfg_src = harnesses_root / "grok" / "hooks.json"
+        if hooks_cfg_src.is_file():
+            hooks_cfg_dest = target_dir / ".grok" / "hooks" / "desktop-spec-backlog-guard.json"
+            install_status = install_grok_hooks_json(
+                hooks_cfg_dest, hooks_cfg_src, dry_run=dry_run
+            )
+            logs.append(
+                f"Hook config grok (.grok/hooks/desktop-spec-backlog-guard.json): {install_status}"
+            )
     return logs
 
 
@@ -620,6 +848,7 @@ _SCAFFOLD_SKIP_DIRS = {
     ".cursor",
     ".claude",
     ".windsurf",
+    ".grok",
     ".githooks",
     "graphify-out",
     ".idea",

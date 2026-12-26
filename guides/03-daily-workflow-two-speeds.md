@@ -94,9 +94,18 @@ dspec check --strict-tokens --security
 
 `desktop-spec` protege las fronteras del backlog en tres capas complementarias:
 
-1. **Capa 1 — Hook `PreToolUse` (preventiva en el agente):** En Antigravity, `.agents/hooks.json` ejecuta `.agents/hooks/spec_backlog_guard.py` antes de herramientas de escritura/edición sobre código fuente. La compuerta invoca `dspec check --guard-path <ruta>` y exige: (a) un `REQ-DESK-*` activo en `docs/backlog/pending.md` o `docs/backlog/items/`, (b) la ruta declarada en `Fronteras y Artefactos`, y (c) una `Versión Objetivo` SemVer válida (`vX.Y.Z`, no vacía ni `TBD`).
+1. **Capa 1 — Hook `PreToolUse` (preventiva en el agente):** Antes de herramientas de escritura/edición sobre código fuente, el script agnóstico `spec_backlog_guard.py` (copia gestionada en `.spec/hooks/spec_backlog_guard.py` para Claude Code, Cursor y Grok Build, y en `.agents/hooks/spec_backlog_guard.py` para Antigravity) invoca `dspec check --guard-path <ruta>` y exige: (a) un `REQ-DESK-*` activo en `docs/backlog/pending.md` o `docs/backlog/items/`, (b) la ruta declarada en `Fronteras y Artefactos`, y (c) una `Versión Objetivo` SemVer válida (`vX.Y.Z`, no vacía ni `TBD`).
 2. **Capa 2 — Hook Git `pre-commit` (local):** `.git/hooks/pre-commit` ejecuta `dspec check --staged` bloqueando *commits fantasma* y fugas de módulo antes de confirmar cambios.
 3. **Capa 3 — Pipeline CI (remota):** `.github/workflows/desktop-spec-check.yml` verifica esquemas, fronteras, tokens y backlog en cada Pull Request.
+
+### Matriz de Hooks `PreToolUse` por Harness
+
+| Harness | Archivo de Configuración | Script / Flag | Contrato de Salida | Notas |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `.agents/hooks.json` (clave `desktop-spec-backlog-guard`) | `.agents/hooks/spec_backlog_guard.py --format antigravity` | Exit `0`, stdout `{"decision": "allow"}` o `{"decision": "deny"\|"ask", "reason": "..."}` | Fusión segura preservando hooks propios y `"enabled"`. |
+| **Claude Code** | `.claude/settings.json` (`hooks.PreToolUse`) | `.spec/hooks/spec_backlog_guard.py --format claude` | Exit `0`, stdout `{}` en `allow` o `hookSpecificOutput` en `deny`/`ask` | Fusión segura preservando `permissions`, `env`, MCPs y hooks ajenos. |
+| **Cursor** | `.cursor/hooks.json` (`version: 1`, `hooks.preToolUse`) | `.spec/hooks/spec_backlog_guard.py --format cursor` | Exit `0`, stdout `{"permission": "allow"}` o `permission` + `user_message`/`agent_message` | Fusión segura preservando `version: 1` y hooks ajenos. |
+| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` (`hooks.PreToolUse`) | `.spec/hooks/spec_backlog_guard.py --format grok` | `allow`: exit `0` JSON; `deny`: `stderr` + exit `2`; `ask`: exit `0` JSON | Ejecutar `/hooks-trust` en Grok Build para aprobar el hook del proyecto. |
 
 ### Configuración de `PreToolUse`
 
@@ -109,4 +118,4 @@ hooks:
 
 - `deny` (por defecto): bloquea la edición hasta que el archivo esté cubierto por un `REQ-DESK-*` activo con `Versión Objetivo` SemVer válida.
 - `ask`: solicita confirmación explícita al usuario antes de permitir la edición.
-- `off`: desactiva la compuerta (también puedes usar `"enabled": false` en la clave `"desktop-spec-backlog-guard"` de `.agents/hooks.json`).
+- `off`: desactiva la compuerta (en Antigravity también puedes usar `"enabled": false` en la clave `"desktop-spec-backlog-guard"` de `.agents/hooks.json`).
