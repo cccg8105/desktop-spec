@@ -39,9 +39,10 @@ modules:
 harnesses:
   - antigravity
 
-# Guardrails opcionales de hooks PreToolUse (deny | ask | off)
+# Guardrails opcionales de hooks PreToolUse (deny | ask | off) y Stop
 hooks:
   pre_tool_use_mode: deny
+  stop_check_enabled: true
 
 # Rutas estandar del framework
 paths:

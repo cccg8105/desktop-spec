@@ -326,6 +326,7 @@ ANTIGRAVITY_MANAGED_SKILLS: Tuple[str, ...] = (
 
 ANTIGRAVITY_MANAGED_HOOK_KEY = "desktop-spec-backlog-guard"
 GUARD_SCRIPT_NAME = "spec_backlog_guard.py"
+STOP_SCRIPT_NAME = "spec_stop_check.py"
 
 
 def _copy_guard_script(dest_path: Path, src_path: Path, dry_run: bool = False) -> None:
@@ -341,35 +342,85 @@ def _copy_guard_script(dest_path: Path, src_path: Path, dry_run: bool = False) -
         pass
 
 
+def _install_shared_hook_script(
+    target_dir: Path, templates_root: Path, script_name: str, dry_run: bool = False
+) -> Optional[str]:
+    script_src = templates_root / ".spec" / "hooks" / script_name
+    if not script_src.is_file():
+        return None
+    script_dest = target_dir / ".spec" / "hooks" / script_name
+    _copy_guard_script(script_dest, script_src, dry_run=dry_run)
+    return f".spec/hooks/{script_name}"
+
+
 def _install_shared_guard_script(
     target_dir: Path, templates_root: Path, dry_run: bool = False
 ) -> Optional[str]:
-    guard_src = templates_root / ".spec" / "hooks" / GUARD_SCRIPT_NAME
-    if not guard_src.is_file():
-        return None
-    guard_dest = target_dir / ".spec" / "hooks" / GUARD_SCRIPT_NAME
-    _copy_guard_script(guard_dest, guard_src, dry_run=dry_run)
-    return f".spec/hooks/{GUARD_SCRIPT_NAME}"
+    return _install_shared_hook_script(
+        target_dir, templates_root, GUARD_SCRIPT_NAME, dry_run=dry_run
+    )
 
 
-def _is_claude_managed_hook_entry(entry: Any) -> bool:
+def _install_shared_stop_script(
+    target_dir: Path, templates_root: Path, dry_run: bool = False
+) -> Optional[str]:
+    return _install_shared_hook_script(
+        target_dir, templates_root, STOP_SCRIPT_NAME, dry_run=dry_run
+    )
+
+
+def _is_claude_managed_hook_entry(entry: Any, script_name: str = GUARD_SCRIPT_NAME) -> bool:
     if not isinstance(entry, dict):
         return False
     nested = entry.get("hooks")
     if not isinstance(nested, list):
         return False
     for hook in nested:
-        if isinstance(hook, dict) and GUARD_SCRIPT_NAME in str(hook.get("command", "")):
+        if isinstance(hook, dict) and script_name in str(hook.get("command", "")):
             return True
     return False
+
+
+def _merge_claude_hook_event(
+    hooks_section: Dict[str, Any],
+    event_name: str,
+    managed_entries: List[Any],
+    script_name: str,
+) -> Optional[bool]:
+    """Fusiona entradas gestionadas para un evento Claude Code. Retorna True si actualizo, False si agrego, None si JSON invalido."""
+    if not managed_entries:
+        return True
+    existing_list = hooks_section.get(event_name)
+    if existing_list is None:
+        existing_list = []
+    elif not isinstance(existing_list, list):
+        return None
+
+    new_list: List[Any] = []
+    replaced = False
+    for entry in existing_list:
+        if _is_claude_managed_hook_entry(entry, script_name):
+            if not replaced:
+                new_list.extend(managed_entries)
+                replaced = True
+        else:
+            new_list.append(entry)
+
+    if not replaced:
+        new_list.extend(managed_entries)
+
+    hooks_section[event_name] = new_list
+    return replaced
 
 
 def update_claude_hooks_json(
     dest_path: Path, template_path: Path, dry_run: bool = False
 ) -> str:
-    """Fusiona el hook PreToolUse de desktop-spec en .claude/settings.json preservando claves ajenas."""
+    """Fusiona los hooks PreToolUse y Stop de desktop-spec en .claude/settings.json preservando claves ajenas."""
     template_data = json.loads(template_path.read_text(encoding="utf-8"))
-    managed_entry = template_data["hooks"]["PreToolUse"][0]
+    tmpl_hooks = template_data.get("hooks", {})
+    pre_entries = list(tmpl_hooks.get("PreToolUse") or [])
+    stop_entries = list(tmpl_hooks.get("Stop") or [])
 
     if not dest_path.exists():
         if not dry_run:
@@ -395,30 +446,12 @@ def update_claude_hooks_json(
     elif not isinstance(hooks_section, dict):
         return "SKIPPED_INVALID_JSON"
 
-    pre_tool_use = hooks_section.get("PreToolUse")
-    if pre_tool_use is None:
-        pre_tool_use = []
-        hooks_section["PreToolUse"] = pre_tool_use
-    elif not isinstance(pre_tool_use, list):
+    pre_res = _merge_claude_hook_event(hooks_section, "PreToolUse", pre_entries, GUARD_SCRIPT_NAME)
+    stop_res = _merge_claude_hook_event(hooks_section, "Stop", stop_entries, STOP_SCRIPT_NAME)
+    if pre_res is None or stop_res is None:
         return "SKIPPED_INVALID_JSON"
 
-    new_list: List[Any] = []
-    replaced = False
-    for entry in pre_tool_use:
-        if _is_claude_managed_hook_entry(entry):
-            if not replaced:
-                new_list.append(managed_entry)
-                replaced = True
-        else:
-            new_list.append(entry)
-
-    if not replaced:
-        new_list.append(managed_entry)
-        status = "MERGED_PRESERVING_USER_HOOKS"
-    else:
-        status = "UPDATED_ENTRY"
-
-    hooks_section["PreToolUse"] = new_list
+    status = "UPDATED_ENTRY" if (pre_res and stop_res) else "MERGED_PRESERVING_USER_HOOKS"
     if not dry_run:
         dest_path.write_text(
             json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
@@ -427,16 +460,50 @@ def update_claude_hooks_json(
     return status
 
 
-def _is_cursor_managed_hook_entry(entry: Any) -> bool:
-    return isinstance(entry, dict) and GUARD_SCRIPT_NAME in str(entry.get("command", ""))
+def _is_cursor_managed_hook_entry(entry: Any, script_name: str = GUARD_SCRIPT_NAME) -> bool:
+    return isinstance(entry, dict) and script_name in str(entry.get("command", ""))
+
+
+def _merge_cursor_hook_event(
+    hooks_section: Dict[str, Any],
+    event_name: str,
+    managed_entries: List[Any],
+    script_name: str,
+) -> Optional[bool]:
+    """Fusiona entradas gestionadas para un evento Cursor. Retorna True si actualizo, False si agrego, None si JSON invalido."""
+    if not managed_entries:
+        return True
+    existing_list = hooks_section.get(event_name)
+    if existing_list is None:
+        existing_list = []
+    elif not isinstance(existing_list, list):
+        return None
+
+    new_list: List[Any] = []
+    replaced = False
+    for entry in existing_list:
+        if _is_cursor_managed_hook_entry(entry, script_name):
+            if not replaced:
+                new_list.extend(managed_entries)
+                replaced = True
+        else:
+            new_list.append(entry)
+
+    if not replaced:
+        new_list.extend(managed_entries)
+
+    hooks_section[event_name] = new_list
+    return replaced
 
 
 def update_cursor_hooks_json(
     dest_path: Path, template_path: Path, dry_run: bool = False
 ) -> str:
-    """Fusiona el hook preToolUse de desktop-spec en .cursor/hooks.json preservando hooks ajenos."""
+    """Fusiona los hooks preToolUse y stop de desktop-spec en .cursor/hooks.json preservando hooks ajenos."""
     template_data = json.loads(template_path.read_text(encoding="utf-8"))
-    managed_entry = template_data["hooks"]["preToolUse"][0]
+    tmpl_hooks = template_data.get("hooks", {})
+    pre_entries = list(tmpl_hooks.get("preToolUse") or [])
+    stop_entries = list(tmpl_hooks.get("stop") or [])
 
     if not dest_path.exists():
         if not dry_run:
@@ -465,30 +532,12 @@ def update_cursor_hooks_json(
     elif not isinstance(hooks_section, dict):
         return "SKIPPED_INVALID_JSON"
 
-    pre_tool_use = hooks_section.get("preToolUse")
-    if pre_tool_use is None:
-        pre_tool_use = []
-        hooks_section["preToolUse"] = pre_tool_use
-    elif not isinstance(pre_tool_use, list):
+    pre_res = _merge_cursor_hook_event(hooks_section, "preToolUse", pre_entries, GUARD_SCRIPT_NAME)
+    stop_res = _merge_cursor_hook_event(hooks_section, "stop", stop_entries, STOP_SCRIPT_NAME)
+    if pre_res is None or stop_res is None:
         return "SKIPPED_INVALID_JSON"
 
-    new_list: List[Any] = []
-    replaced = False
-    for entry in pre_tool_use:
-        if _is_cursor_managed_hook_entry(entry):
-            if not replaced:
-                new_list.append(managed_entry)
-                replaced = True
-        else:
-            new_list.append(entry)
-
-    if not replaced:
-        new_list.append(managed_entry)
-        status = "MERGED_PRESERVING_USER_HOOKS"
-    else:
-        status = "UPDATED_ENTRY"
-
-    hooks_section["preToolUse"] = new_list
+    status = "UPDATED_ENTRY" if (pre_res and stop_res) else "MERGED_PRESERVING_USER_HOOKS"
     if not dry_run:
         dest_path.write_text(
             json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
@@ -686,11 +735,17 @@ def install_or_update_harness(
         logs.append(f"Skills {h_name}: {', '.join(skills)}")
 
     if h_name == "antigravity":
-        guard_src = templates_root / ".agents" / "hooks" / "spec_backlog_guard.py"
+        guard_src = templates_root / ".agents" / "hooks" / GUARD_SCRIPT_NAME
         if guard_src.is_file():
-            guard_dest = target_dir / ".agents" / "hooks" / "spec_backlog_guard.py"
+            guard_dest = target_dir / ".agents" / "hooks" / GUARD_SCRIPT_NAME
             _copy_guard_script(guard_dest, guard_src, dry_run=dry_run)
-            logs.append("Hook script antigravity: .agents/hooks/spec_backlog_guard.py")
+            logs.append(f"Hook script antigravity: .agents/hooks/{GUARD_SCRIPT_NAME}")
+
+        stop_src = templates_root / ".agents" / "hooks" / STOP_SCRIPT_NAME
+        if stop_src.is_file():
+            stop_dest = target_dir / ".agents" / "hooks" / STOP_SCRIPT_NAME
+            _copy_guard_script(stop_dest, stop_src, dry_run=dry_run)
+            logs.append(f"Hook script antigravity: .agents/hooks/{STOP_SCRIPT_NAME}")
 
         hooks_cfg_src = harnesses_root / "antigravity" / "hooks.json"
         if hooks_cfg_src.is_file():
@@ -719,6 +774,9 @@ def install_or_update_harness(
         shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
         if shared_rel:
             logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        stop_rel = _install_shared_stop_script(target_dir, templates_root, dry_run=dry_run)
+        if stop_rel:
+            logs.append(f"Hook script compartido ({h_name}): {stop_rel}")
         hooks_cfg_src = harnesses_root / "claude" / "settings.hooks.json"
         if hooks_cfg_src.is_file():
             hooks_cfg_dest = target_dir / ".claude" / "settings.json"
@@ -738,6 +796,9 @@ def install_or_update_harness(
         shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
         if shared_rel:
             logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        stop_rel = _install_shared_stop_script(target_dir, templates_root, dry_run=dry_run)
+        if stop_rel:
+            logs.append(f"Hook script compartido ({h_name}): {stop_rel}")
         hooks_cfg_src = harnesses_root / "cursor" / "hooks.json"
         if hooks_cfg_src.is_file():
             hooks_cfg_dest = target_dir / ".cursor" / "hooks.json"
@@ -757,6 +818,9 @@ def install_or_update_harness(
         shared_rel = _install_shared_guard_script(target_dir, templates_root, dry_run=dry_run)
         if shared_rel:
             logs.append(f"Hook script compartido ({h_name}): {shared_rel}")
+        stop_rel = _install_shared_stop_script(target_dir, templates_root, dry_run=dry_run)
+        if stop_rel:
+            logs.append(f"Hook script compartido ({h_name}): {stop_rel}")
         hooks_cfg_src = harnesses_root / "grok" / "hooks.json"
         if hooks_cfg_src.is_file():
             hooks_cfg_dest = target_dir / ".grok" / "hooks" / "desktop-spec-backlog-guard.json"

@@ -11,6 +11,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .spec/hooks/spec_stop_check.py --format claude",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }
