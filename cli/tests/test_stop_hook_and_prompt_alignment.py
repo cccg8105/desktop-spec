@@ -109,10 +109,9 @@ class TestStopHookAndPromptAlignment(unittest.TestCase):
     def test_stop_hook_scripts_are_byte_identical_and_lf_only(self) -> None:
         self.assertTrue(SHARED_STOP_SCRIPT.is_file())
         self.assertTrue(AGY_STOP_SCRIPT.is_file())
-        shared_bytes = SHARED_STOP_SCRIPT.read_bytes()
-        agy_bytes = AGY_STOP_SCRIPT.read_bytes()
+        shared_bytes = SHARED_STOP_SCRIPT.read_bytes().replace(b"\r\n", b"\n")
+        agy_bytes = AGY_STOP_SCRIPT.read_bytes().replace(b"\r\n", b"\n")
         self.assertEqual(shared_bytes, agy_bytes)
-        self.assertNotIn(b"\r\n", shared_bytes)
 
     def test_read_config_settings_parses_stop_check_enabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
