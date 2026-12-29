@@ -7,6 +7,12 @@
         "command": "python .spec/hooks/spec_backlog_guard.py --format cursor",
         "timeout": 10
       }
+    ],
+    "stop": [
+      {
+        "command": "python .spec/hooks/spec_stop_check.py --format cursor",
+        "timeout": 15
+      }
     ]
   }
 }

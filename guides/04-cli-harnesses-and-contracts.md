@@ -71,24 +71,30 @@ Todos los esquemas residen en `schemas/` y se validan con el motor interno sin d
 - `windsurf` — Windsurf (`.windsurfrules` en la raíz, `.windsurf/workflows/`, `.windsurf/skills/`)
 - `grok` — Grok Build (`.grok/hooks/desktop-spec-backlog-guard.json`, `.spec/hooks/spec_backlog_guard.py`)
 
-### Defensa en Profundidad (`PreToolUse` -> `pre-commit` -> CI)
+### Defensa en Profundidad (`PreToolUse` -> `Stop` -> `pre-commit` -> CI)
 
-`dspec init` y `dspec update` instalan `spec_backlog_guard.py` (en `.spec/hooks/` compartido para Claude Code, Cursor y Grok Build, y en `.agents/hooks/` para Antigravity) y configuran los hooks `PreToolUse` de forma no destructiva:
+`dspec init` y `dspec update` instalan `spec_backlog_guard.py` y `spec_stop_check.py` (en `.spec/hooks/` compartido para Claude Code, Cursor y Grok Build, y en `.agents/hooks/` para Antigravity) y configuran los hooks `PreToolUse` y `Stop` de forma no destructiva:
 
-| Harness | Archivo de Configuración | Flag `--format` | Comportamiento de Salida | Notas |
-| :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `.agents/hooks.json` | `antigravity` | Exit `0`, JSON `{"decision": "allow"\|"deny"\|"ask", ...}` | Preserva hooks propios y `"enabled"` booleano. |
-| **Claude Code** | `.claude/settings.json` | `claude` | Exit `0`, JSON `{}` en `allow` o `hookSpecificOutput` en `deny`/`ask` | Preserva `permissions`, `env`, MCPs y hooks ajenos en `hooks.PreToolUse`. |
-| **Cursor** | `.cursor/hooks.json` | `cursor` | Exit `0`, JSON `{"permission": "allow"\|"deny"\|"ask", ...}` | Preserva `"version": 1` y hooks ajenos en `hooks.preToolUse`. |
-| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `grok` | `allow`: exit `0` JSON; `deny`: `stderr` + exit `2`; `ask`: exit `0` JSON | Requiere `/hooks-trust` dentro de Grok Build para habilitar el hook. |
+| Harness | Archivo de Configuración | Flag `--format` | Comportamiento `PreToolUse` | Comportamiento `Stop` (si `check` falla) | Notas |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Antigravity** | `.agents/hooks.json` | `antigravity` | Exit `0`, JSON `{"decision": "allow"\|"deny"\|"ask", ...}` | Exit `0`, `{"decision": "continue", "reason": "..."}` | Preserva hooks propios y `"enabled"` booleano. |
+| **Claude Code** | `.claude/settings.json` | `claude` | Exit `0`, JSON `{}` en `allow` o `hookSpecificOutput` en `deny`/`ask` | Exit `0`, `{"decision": "block", "reason": "..."}` | Preserva `permissions`, `env`, MCPs y hooks ajenos en `hooks.PreToolUse` y `hooks.Stop`. |
+| **Cursor** | `.cursor/hooks.json` | `cursor` | Exit `0`, JSON `{"permission": "allow"\|"deny"\|"ask", ...}` | Exit `0`, `{"followup_message": "..."}` | Preserva `"version": 1` y hooks ajenos en `hooks.preToolUse` y `hooks.stop`. |
+| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `grok` | `allow`: exit `0` JSON; `deny`: `stderr` + exit `2`; `ask`: exit `0` JSON | `stderr` + exit `2` | Requiere `/hooks-trust` dentro de Grok Build para habilitar los hooks. |
 
-Si un archivo JSON existente (`.agents/hooks.json`, `.claude/settings.json` o `.cursor/hooks.json`) contiene JSON inválido, el CLI emite `[WARN]` y lo conserva intacto. La compuerta opera en modo *fail-open* ante errores de entrada o CLI ausente, y acepta tanto `toolCall.args` (Antigravity) como `tool_input` (Claude Code, Cursor, Grok Build) y `CLAUDE_PROJECT_DIR`.
+Si un archivo JSON existente (`.agents/hooks.json`, `.claude/settings.json` o `.cursor/hooks.json`) contiene JSON inválido, el CLI emite `[WARN]` y lo conserva intacto. Ambos hooks operan en modo *fail-open* ante errores de entrada o CLI ausente, y aceptan `cwd`, `workspacePaths[0]` y `CLAUDE_PROJECT_DIR` (`spec_backlog_guard.py` acepta `toolCall.args` y `tool_input`).
+
+El hook `Stop` (`spec_stop_check.py`) ejecuta `dspec check --dir <project_root>` (sin `--strict-backlog` para evitar falsos positivos durante `/plan`) con timeout de `12s`, y aplica una guardia anti-bucle estricta (máximo 1 auto-continuación por turno):
+- **Antigravity:** omite si `continuationActive` es `true` o `terminationReason` no está en `(None, "", "NO_TOOL_CALL")`.
+- **Claude Code / Grok Build:** omite si `stop_hook_active` o `continuationActive` es `true`.
+- **Cursor:** omite si `status` es `aborted`/`error`, `loop_count >= 1` o `stop_hook_active` es `true`.
 
 La compuerta se ejecuta antes de `pre-commit` (`dspec check --staged`) y del pipeline CI (`.github/workflows/desktop-spec-check.yml`), y se configura en `.spec/config.yaml`:
 
 ```yaml
 hooks:
   pre_tool_use_mode: deny # deny | ask | off
+  stop_check_enabled: true # true | false
 ```
 
-El flag `--hook-mode deny|ask|off` permite sobrescribir el modo por invocación junto con `dspec check --guard-path <ruta>`, que retorna JSON estricto (`{"decision": "allow"}` o `{"decision": "deny"|"ask", "reason": "..."}`) con código de salida `0`.
+El flag `--hook-mode deny|ask|off` permite sobrescribir el modo de `PreToolUse` por invocación junto con `dspec check --guard-path <ruta>`, que retorna JSON estricto (`{"decision": "allow"}` o `{"decision": "deny"|"ask", "reason": "..."}`) con código de salida `0`.

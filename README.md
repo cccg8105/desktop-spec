@@ -70,14 +70,14 @@ flowchart TD
 3. **Monolito Modular con Fronteras Estrictas:** Gobierna la separación entre módulos de dominio (Bounded Contexts, fachadas públicas, Event Bus en memoria) y la capa de presentación (MVVM/MVI, UI Thread vs. Background Workers).
 4. **Doble Eje Funcional Sin Redundancia (`UF-*` vs. `UC-*`):** Mantiene separados los flujos de ventana/interacción (`UF-*`) de los casos de uso de dominio (`UC-*`) bajo una frontera explícita de delegación unidireccional.
 5. **Distribución y Persistencia Local Segura:** Contempla migraciones *on-startup* con backup automático (SQLite/WAL/archivos de proyecto), credenciales en OS Keyring, empaquetado multi-SO, *Code Signing* y *Auto-Update*.
-6. **Defensa en Profundidad en 3 Capas (`PreToolUse` -> `pre-commit` -> CI):** `spec_backlog_guard.py` (`dspec check --guard-path`) protege ediciones de código fuente verificando `REQ-DESK-*` activo, frontera declarada y `Versión Objetivo` SemVer válida (`hooks.pre_tool_use_mode: deny | ask | off` en `.spec/config.yaml`), complementado por `pre-commit` (`--staged`) y CI.
+6. **Defensa en Profundidad (`PreToolUse` -> `Stop` -> `pre-commit` -> CI):** `spec_backlog_guard.py` (`dspec check --guard-path`) protege ediciones de código fuente verificando `REQ-DESK-*` activo, frontera declarada y `Versión Objetivo` SemVer válida (`hooks.pre_tool_use_mode: deny | ask | off`). Al cerrar cada turno, `spec_stop_check.py` ejecuta `dspec check --dir <project_root>` (sin `--strict-backlog`) con guardia anti-bucle de 1 auto-continuación (`hooks.stop_check_enabled: true | false` en `.spec/config.yaml`, por defecto `true`), complementado por `pre-commit` (`--staged`) y CI.
 
-| Harness | Configuración `PreToolUse` | Script / Flag | Notas |
+| Harness | Configuración `PreToolUse` + `Stop` | Scripts / Flag | Notas |
 | :--- | :--- | :--- | :--- |
-| **Antigravity** | `.agents/hooks.json` | `.agents/hooks/spec_backlog_guard.py --format antigravity` | Fusión segura bajo `desktop-spec-backlog-guard`. |
-| **Claude Code** | `.claude/settings.json` | `.spec/hooks/spec_backlog_guard.py --format claude` | Fusión segura preservando `permissions`, `env`, MCPs y hooks ajenos. |
-| **Cursor** | `.cursor/hooks.json` | `.spec/hooks/spec_backlog_guard.py --format cursor` | Fusión segura preservando `version: 1` y hooks ajenos. |
-| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `.spec/hooks/spec_backlog_guard.py --format grok` | `deny` con `stderr` + exit `2`; ejecutar `/hooks-trust` para habilitarlo. |
+| **Antigravity** | `.agents/hooks.json` | `.agents/hooks/spec_backlog_guard.py`, `spec_stop_check.py --format antigravity` | Fusión segura bajo `desktop-spec-backlog-guard` (`Stop` -> `continue`). |
+| **Claude Code** | `.claude/settings.json` | `.spec/hooks/spec_backlog_guard.py`, `spec_stop_check.py --format claude` | Fusión segura preservando `permissions`, `env`, MCPs y hooks ajenos (`Stop` -> `block`). |
+| **Cursor** | `.cursor/hooks.json` | `.spec/hooks/spec_backlog_guard.py`, `spec_stop_check.py --format cursor` | Fusión segura preservando `version: 1` y hooks ajenos (`stop` -> `followup_message`). |
+| **Grok Build** | `.grok/hooks/desktop-spec-backlog-guard.json` | `.spec/hooks/spec_backlog_guard.py`, `spec_stop_check.py --format grok` | `deny` / fallo `Stop` con `stderr` + exit `2`; ejecutar `/hooks-trust` para habilitarlos. |
 
 ---
 
