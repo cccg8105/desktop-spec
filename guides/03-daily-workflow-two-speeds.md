@@ -63,7 +63,8 @@ flowchart TD
    ```bash
    dspec req:new "Agregar facturacion local y exportacion de recibos" --impact MINOR --module billing --scope full-module --with-change-spec
    ```
-   Esto autogenera el identificador (por ejemplo, `REQ-DESK-BILLING-001`) en `docs/backlog/pending.md` y su documento táctico en `docs/backlog/changes/REQ-DESK-BILLING-001.md` desde `.spec/templates/_template_change_spec.md`.
+   Esto autogenera el identificador (por ejemplo, `REQ-DESK-BILLING-001`) en `docs/backlog/pending.md` (modo `single-file` por defecto) o en `docs/backlog/items/REQ-DESK-BILLING-001.md` si se pasa `--per-file` / `--multi-file` (o si `.spec/config.yaml` define `backlog.mode: multi-file` para evitar conflictos de merge en equipo), junto con su documento táctico en `docs/backlog/changes/REQ-DESK-BILLING-001.md` desde `.spec/templates/_template_change_spec.md`.
+   Al ejecutar `dspec sync`, el bloque `<!-- SYNC:ITEMS:START --> ... <!-- SYNC:ITEMS:END -->` de `pending.md` consolida tanto los ítems inline como `docs/backlog/items/REQ-DESK-*.md` agrupados por `## Milestone vX.Y.Z` (SemVer ascendente), mostrando el impacto individual y el impacto máximo agregado (`MAJOR` > `MINOR` > `PATCH`) que determina el próximo bump SemVer del hito.
 4. **Pruebas *Spec-First* (en rojo):** Crea esqueletos de prueba desde `_template_domain_test.md` y/o `_template_ui_test.md`.
 5. **Sincronización y Validación:** `dspec sync && dspec check` (verifica enlaces, esquemas y la presencia física del `Detalle de Cambio` en `MAJOR`/`MINOR`).
 6. **Gatekeeper `/plan`:** Presenta el plan acotado y espera aprobación explícita antes de pasar a los pasos 7-12.

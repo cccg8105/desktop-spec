@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from desktop_spec.validator.schema_validator import (
     export_w3c_design_tokens,
@@ -120,9 +120,13 @@ def collect_active_requirements(backlog_dir: Path) -> List[Tuple[str, Optional[P
     results: List[Tuple[str, Optional[Path]]] = []
     pending_file = backlog_dir / "pending.md"
     if pending_file.is_file():
-        pending_content = re.sub(
-            r"```.*?```", "", pending_file.read_text(encoding="utf-8"), flags=re.DOTALL
+        raw_pending = re.sub(
+            r"<!--\s*SYNC:ITEMS:START\s*-->.*?<!--\s*SYNC:ITEMS:END\s*-->",
+            "",
+            pending_file.read_text(encoding="utf-8"),
+            flags=re.DOTALL,
         )
+        pending_content = re.sub(r"```.*?```", "", raw_pending, flags=re.DOTALL)
         for block in _REQ_BLOCK_RE.findall(pending_content):
             cleaned = block.strip()
             if cleaned:
@@ -232,6 +236,89 @@ def _sync_backlog_index(docs_dir: Path) -> int:
     )
     backlog_index.write_text(updated, encoding="utf-8")
     return len(rows)
+
+
+def _sync_pending_items(docs_dir: Path) -> int:
+    """Renderiza el bloque gestionado SYNC:ITEMS en docs/backlog/pending.md agrupado por Milestone."""
+    backlog_dir = docs_dir / "backlog"
+    pending_file = backlog_dir / "pending.md"
+    if not pending_file.exists():
+        return 0
+
+    req_entries = collect_active_requirements(backlog_dir)
+    impact_rank = {"PATCH": 1, "MINOR": 2, "MAJOR": 3}
+    priority_rank = {"P1": 1, "P2": 2, "P3": 3}
+
+    grouped: Dict[str, List[Tuple[Tuple[int, str], str, str]]] = {}
+    seen_ids: Set[str] = set()
+
+    for raw_block, item_path in req_entries:
+        req_data = extract_requirement_data(raw_block)
+        req_id = req_data["id"]
+        if not req_id or req_id in seen_ids:
+            continue
+        seen_ids.add(req_id)
+
+        criteria = req_data["acceptance_criteria"]
+        if criteria and all(c["completed"] for c in criteria):
+            status = "Completado"
+        elif any(c["completed"] for c in criteria):
+            status = "En Progreso"
+        else:
+            status = "Pendiente"
+
+        if item_path is not None:
+            req_link = f"[{req_id}](items/{item_path.name})"
+        else:
+            anchor = _heading_anchor(f"{req_id} {req_data['title']}")
+            req_link = f"[{req_id}](#{anchor})"
+
+        raw_ver = (req_data.get("target_version") or "").strip()
+        if not raw_ver or raw_ver.upper() == "N/A":
+            ver_key = "N/A"
+        else:
+            ver_key = raw_ver if raw_ver.lower().startswith("v") else f"v{raw_ver}"
+
+        impact = (req_data.get("impact_type") or "MINOR").upper()
+        if impact not in impact_rank:
+            impact = "MINOR"
+        prio = (req_data.get("priority") or "P2").upper()
+        line = (
+            f"- {req_link} — {req_data['title']} | Impacto: `{impact}` "
+            f"| Prioridad: `{prio}` | Estado: {status}"
+        )
+        grouped.setdefault(ver_key, []).append(
+            ((priority_rank.get(prio, 99), req_id), impact, line)
+        )
+
+    sections: List[str] = []
+    for ver_key in sorted(grouped.keys(), key=_version_sort_key):
+        entries = grouped[ver_key]
+        entries.sort(key=lambda item: item[0])
+        max_impact = max(
+            (item[1] for item in entries),
+            key=lambda imp: impact_rank.get(imp, 0),
+        )
+        lines = [item[2] for item in entries]
+        sections.append(
+            f"## Milestone {ver_key} (Impacto Maximo: `{max_impact}`)\n\n" + "\n".join(lines)
+        )
+
+    items_md = "\n\n".join(sections) if sections else "_Sin requerimientos pendientes en el backlog._"
+
+    pending_text = pending_file.read_text(encoding="utf-8")
+    start_tag = "<!-- SYNC:ITEMS:START -->"
+    end_tag = "<!-- SYNC:ITEMS:END -->"
+    replacement = f"{start_tag}\n{items_md.strip()}\n{end_tag}"
+
+    if start_tag in pending_text and end_tag in pending_text:
+        pattern = re.compile(rf"{re.escape(start_tag)}.*?{re.escape(end_tag)}", re.DOTALL)
+        updated = pattern.sub(lambda _: replacement, pending_text, count=1)
+    else:
+        updated = pending_text.rstrip() + f"\n\n---\n\n{replacement}\n"
+
+    pending_file.write_text(updated, encoding="utf-8")
+    return len(seen_ids)
 
 
 def _sync_functional_index(project_root: Path, docs_dir: Path) -> Tuple[int, int]:
@@ -397,7 +484,9 @@ def _export_w3c_tokens_file(project_root: Path, docs_dir: Path) -> bool:
     return True
 
 
-def run_sync_index(project_root: Path, export_tokens: bool = False) -> Tuple[int, int, int]:
+def run_sync_index(
+    project_root: Path, export_tokens: bool = False, sync_pending_items: bool = True
+) -> Tuple[int, int, int]:
     """Sincroniza en disco docs/backlog/index.md, docs/functional/index.md y docs/design/index.md."""
     project_root = Path(project_root).resolve()
     docs_dir = project_root / "docs"
@@ -406,6 +495,8 @@ def run_sync_index(project_root: Path, export_tokens: bool = False) -> Tuple[int
         return 0, 0, 0
 
     print("\n[INFO] Sincronizando catalogos index.md en disco...")
+    if sync_pending_items:
+        _sync_pending_items(docs_dir)
     synced_reqs = _sync_backlog_index(docs_dir)
     synced_ufs, synced_ucs = _sync_functional_index(project_root, docs_dir)
     _sync_design_index(docs_dir)

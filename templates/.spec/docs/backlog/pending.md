@@ -30,3 +30,8 @@
 ## Milestone {{MILESTONE_VERSION}}
 
 *(Sin requerimientos pendientes. Ejecuta `desktop-spec req:new` o sigue el protocolo de planificación para registrar el primero).*
+
+---
+
+<!-- SYNC:ITEMS:START -->
+<!-- SYNC:ITEMS:END -->

@@ -162,8 +162,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     req_p.add_argument(
         "--per-file",
+        "--multi-file",
         action="store_true",
         default=None,
+        dest="per_file",
         help="Crea el requerimiento como archivo individual en docs/backlog/items/REQ-DESK-*.md",
     )
     req_p.add_argument("--from-audit", dest="from_audit", default=None, help="ID AUDIT-DESK-* a promover")
