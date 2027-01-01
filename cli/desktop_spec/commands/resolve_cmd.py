@@ -114,6 +114,14 @@ def _collect_manifest_targets(project_root: Path, cfg: Dict[str, Any]) -> List[T
     return targets
 
 
+def _normalize_v_prefix(version: str) -> str:
+    """Normaliza una version SemVer con prefijo 'v' minuscula."""
+    clean = version.strip()
+    if clean.lower().startswith("v"):
+        clean = clean[1:]
+    return f"v{clean}"
+
+
 def run_resolve(
     project_root: Path,
     req_id: str,
@@ -344,5 +352,28 @@ def run_resolve(
                 "[INFO] Checklist Pre-Resolve (Referencias Tecnicas a confirmar/actualizar): "
                 f"{raw_refs}"
             )
+
+    release_ver = _normalize_v_prefix(target_version)
+    remaining_in_milestone = 0
+    for blk, _ in collect_active_requirements(pending_file.parent):
+        blk_match = re.search(r"-\s*\*\*Versi[oó]n Objetivo:\*\*\s*`?([^\n`]+)`?", blk)
+        blk_ver = _normalize_v_prefix(blk_match.group(1)) if blk_match else "v0.1.0"
+        if blk_ver.lower() == release_ver.lower():
+            remaining_in_milestone += 1
+
+    is_semver = bool(re.match(r"^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$", release_ver))
+    if (auto_bump or remaining_in_milestone == 0) and is_semver:
+        print(
+            f"[RELEASE-HINT] Hito {release_ver} listo para corte de release.\n"
+            "Si ya integraste los cambios en 'main' y deseas publicar:\n"
+            f'  1. git tag -a {release_ver} -m "Release {release_ver}"\n'
+            "  2. git push origin main --follow-tags\n"
+            f"  3. gh release create {release_ver} --generate-notes"
+        )
+    elif remaining_in_milestone > 0 and not auto_bump:
+        print(
+            f"[INFO] Quedan {remaining_in_milestone} requerimiento(s) activo(s) en {release_ver} "
+            "antes del corte de release."
+        )
 
     return True

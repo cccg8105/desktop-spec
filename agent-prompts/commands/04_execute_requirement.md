@@ -20,5 +20,6 @@
    - Si existe `graphify-out/` y la CLI `graphify` (o la skill `/graphify`) esta disponible en el entorno, ejecuta `graphify update` respetando `.graphifyignore`; si no esta disponible, omitelo sin bloquear el cierre.
 6. **Paso 11 — `dspec resolve <REQ-DESK-ID>`:**
    - Ejecuta `dspec resolve <REQ-DESK-ID>` (añadiendo `--bump` solo al completar la version del hito en `versioning-strategy.md`), conservando `- **Detalle de Cambio:**` en `docs/backlog/changelog.md`.
-7. **Paso 12 — Confirmar cierre:**
+7. **Paso 12 — Confirmar cierre y corte de release:**
    - Confirma que `docs/backlog/pending.md` quedo limpio y el requerimiento archivado en `docs/backlog/changelog.md` (con validacion automatica del hook `Stop` al cerrar el turno).
+   - Si `dspec resolve` emite `[RELEASE-HINT]`, propon explicitamente al usuario crear el tag `vX.Y.Z` y el GitHub Release despues de integrar en `main` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`, `git push origin main --follow-tags`, `gh release create vX.Y.Z --generate-notes`). Nunca crees ni hagas push de tags o releases de forma silenciosa.

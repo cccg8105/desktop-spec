@@ -50,6 +50,7 @@ flowchart TD
 - **Graphify condicional (Paso 10):** Si existe `graphify-out/` y la CLI `graphify` (o la skill `/graphify`) está disponible en el entorno, ejecuta `graphify update` respetando `.graphifyignore`; si no está disponible, omítelo sin bloquear el cierre.
 - **Guardia `PreToolUse` (Paso 7):** Si el hook bloquea una edición, registra o actualiza el `REQ-DESK-*` y su versión SemVer en `pending.md`; nunca evadas el hook.
 - **Guardia `Stop` (Paso 12):** Al finalizar el turno, `spec_stop_check.py` ejecuta automáticamente `dspec check --dir <project_root>` con protección anti-bucle (máximo 1 auto-continuación por turno).
+- **Sugerencia de Release (`[RELEASE-HINT]` en Paso 11-12):** Al ejecutar `dspec resolve`, si no quedan requerimientos activos en el milestone o se pasa `--bump`, el CLI emite `[RELEASE-HINT]`. El agente debe proponer explícitamente al usuario crear el tag `vX.Y.Z` y el GitHub Release tras integrar los cambios en `main` (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`, `git push origin main --follow-tags`, `gh release create vX.Y.Z --generate-notes`), sin crear ni publicar tags en silencio.
 
 ---
 
