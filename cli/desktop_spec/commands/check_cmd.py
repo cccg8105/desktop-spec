@@ -724,7 +724,12 @@ def _validate_design_and_technical_docs(
 
 
 def _validate_backlog(
-    project_root: Path, docs_dir: Path, req_schema: Dict, errors: List[str]
+    project_root: Path,
+    docs_dir: Path,
+    req_schema: Dict,
+    errors: List[str],
+    warnings: Optional[List[str]] = None,
+    strict_backlog: bool = False,
 ) -> Tuple[Set[str], Set[str], bool]:
     backlog_dir = docs_dir / "backlog"
     for name in ("index.md", "audit-proposals.md"):
@@ -841,6 +846,30 @@ def _validate_backlog(
                 errors.append(
                     f"{req_id}: archivo '{norm_path}' marcado como [{art['action']}] no existe en disco"
                 )
+
+    items_dir = backlog_dir / "items"
+    if items_dir.is_dir():
+        per_file_ids: List[Tuple[str, str]] = []
+        for raw_block, item_path in active_items:
+            if item_path is not None and item_path.name.startswith("REQ-DESK-"):
+                item_id = extract_requirement_data(raw_block).get("id") or item_path.stem
+                per_file_ids.append((item_id, item_path.name))
+        if per_file_ids:
+            pending_text = pending_file.read_text(encoding="utf-8")
+            sync_match = re.search(
+                r"<!--\s*SYNC:ITEMS:START\s*-->(.*?)<!--\s*SYNC:ITEMS:END\s*-->",
+                pending_text,
+                re.DOTALL,
+            )
+            sync_body = sync_match.group(1) if sync_match else ""
+            target_list = errors if strict_backlog else (warnings if warnings is not None else errors)
+            for item_id, item_filename in per_file_ids:
+                if not sync_match or not re.search(rf"\b{re.escape(item_id)}\b", sync_body):
+                    target_list.append(
+                        f"El requerimiento '{item_id}' en docs/backlog/items/{item_filename} "
+                        "no figura en <!-- SYNC:ITEMS:START/END --> de docs/backlog/pending.md "
+                        "(ejecuta 'desktop-spec sync')"
+                    )
 
     return declared_artifacts, declared_modules, has_active_reqs
 
@@ -1050,7 +1079,7 @@ def run_check(
     )
     _validate_design_and_technical_docs(docs_dir, errors, warnings)
     declared_artifacts, declared_modules, has_active_reqs = _validate_backlog(
-        project_root, docs_dir, req_schema, errors
+        project_root, docs_dir, req_schema, errors, warnings=warnings, strict_backlog=strict_backlog
     )
     _validate_spec_json_sidecars(project_root, errors)
 

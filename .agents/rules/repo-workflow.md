@@ -23,7 +23,8 @@ Estas reglas aplican a cualquier agente de IA o colaborador que modifique el rep
      ```bash
      python scripts/bump_version.py --check
      ```
-   - Para subir la versión de forma atómica en todos los archivos versionados del repositorio, utiliza `python scripts/bump_version.py <X.Y.Z>` (nunca edites versiones manualmente en un solo archivo).
+   - Para subir la versión de forma atómica en todos los archivos versionados del repositorio (incluido `version` en `pyproject.toml`), utiliza `python scripts/bump_version.py <X.Y.Z>` (nunca edites versiones manualmente en un solo archivo).
+   - Es obligatorio actualizar `version` en `pyproject.toml` de forma atómica mediante `python scripts/bump_version.py <X.Y.Z>` antes de integrar cambios hacia `main`.
 
 4. **Integridad, Estilo y Fronteras:**
    - No utilices emojis en archivos del repositorio ni en mensajes de commit.

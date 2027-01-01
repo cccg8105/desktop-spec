@@ -373,21 +373,40 @@ def _is_multi_file_backlog(project_root: Path, cfg: Dict) -> bool:
     return False
 
 
+def _mask_sync_items(text: str) -> str:
+    """Enmascara el bloque SYNC:ITEMS conservando longitudes exactas para no desviar indices."""
+    return re.sub(
+        r"<!--\s*SYNC:ITEMS:START\s*-->.*?<!--\s*SYNC:ITEMS:END\s*-->",
+        lambda m: " " * len(m.group(0)),
+        text,
+        flags=re.DOTALL,
+    )
+
+
 def _insert_req_under_milestone(pending_content: str, req_block: str, target_version: str) -> str:
     """Inserta un bloque REQ-DESK-* bajo el encabezado ## Milestone correspondiente."""
     ver_header = target_version if target_version.startswith("v") else f"v{target_version}"
     header_re = re.compile(rf"^##\s+Milestone\s+{re.escape(ver_header)}\b[^\n]*", re.MULTILINE)
-    match = header_re.search(pending_content)
+    masked_content = _mask_sync_items(pending_content)
+    match = header_re.search(masked_content)
     clean_req = req_block.strip()
 
     if not match:
+        sync_m = re.search(r"<!--\s*SYNC:ITEMS:START\s*-->", pending_content)
+        if sync_m:
+            before_sync = pending_content[: sync_m.start()].rstrip()
+            after_sync = pending_content[sync_m.start() :]
+            if before_sync.endswith("---"):
+                before_sync = before_sync[:-3].rstrip()
+            sep_prefix = f"{before_sync}\n\n---\n\n" if before_sync else ""
+            return f"{sep_prefix}## Milestone {ver_header}\n\n{clean_req}\n\n---\n\n{after_sync}"
         base = pending_content.rstrip()
         if base:
             return f"{base}\n\n---\n\n## Milestone {ver_header}\n\n{clean_req}\n"
         return f"## Milestone {ver_header}\n\n{clean_req}\n"
 
     sec_start = match.end()
-    next_ms = re.search(r"\n##\s+Milestone\s+", pending_content[sec_start:])
+    next_ms = re.search(r"\n##\s+Milestone\s+", masked_content[sec_start:])
     sec_end = sec_start + next_ms.start() if next_ms else len(pending_content)
 
     section_body = pending_content[sec_start:sec_end]
@@ -498,7 +517,7 @@ def run_new_req(
     profile = build_profile_context(project_root, ecosystem_key=cfg["ecosystem"])
 
     if not target_version:
-        v_match = re.search(r"##\s+Milestone\s+([^\s\n]+)", pending_content)
+        v_match = re.search(r"##\s+Milestone\s+([^\s\n]+)", _mask_sync_items(pending_content))
         target_version = v_match.group(1).strip() if v_match else cfg["current_milestone"]
 
     is_fast_track = fast_track or (impact.upper() == "PATCH")
@@ -682,7 +701,7 @@ def run_new_req(
                 created_specs.append(created_uf)
                 print(f"[OK] Borrador UF generado: {created_uf}")
 
-    run_sync_index(project_root)
+    run_sync_index(project_root, sync_pending_items=not use_per_file)
     print(f"[OK] Requerimiento creado: {req_id} en {created_target_rel}")
     if not is_fast_track:
         if not resolved_uf.upper().startswith("N/A") and resolved_uf not in created_specs:

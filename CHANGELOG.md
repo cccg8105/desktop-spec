@@ -16,6 +16,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- Especificación unificada de backlog multi-archivo, sincronización `SYNC:ITEMS` en `pending.md` y gobernanza SemVer: alias `--multi-file` para `--per-file` en `req:new`; bloque gestionado `<!-- SYNC:ITEMS:START/END -->` en `sync_index_cmd.py` y `templates/.spec/docs/backlog/pending.md` agrupado por `## Milestone vX.Y.Z` (SemVer ascendente) con enlaces relativos a `items/REQ-DESK-*.md`, impacto individual e impacto máximo agregado (`MAJOR` > `MINOR` > `PATCH`) preservando bloques inline; actualización automática en `resolve_cmd.py`; validación de sincronización `items/` <-> `SYNC:ITEMS` en `check_cmd.py` (`[WARN]` por defecto, `[ERROR]` con `--strict-backlog`); documentación en `AGENTS.md`, `03_create_requirement.md`, `desktop-spec/SKILL.md`, `guides/03` y `guides/04`; regla explícita de actualización atómica de `pyproject.toml` en `.agents/rules/repo-workflow.md`; dogfooding raíz en `docs/backlog/{pending.md,index.md,changelog.md}` para `v1.3.0`; y suite `cli/tests/test_per_file_and_pending_sync.py`.
+
 ### Changed
 - Migración de rutas de workspace de Antigravity desde `.gemini/rules/` y `.gemini/skills/` hacia `.agents/rules/` y `.agents/skills/` en `update_cmd.py`, `harnesses/antigravity/rules/desktop-spec.md`, `guides/04-cli-harnesses-and-contracts.md` y los proyectos piloto `examples/sample-dotnet-desktop/` y `examples/sample-pyside6-desktop/`.
 - Traslado de la regla de gobernanza del propio repositorio desde `.gemini/rules/repo-workflow.md` hacia `.agents/rules/repo-workflow.md`, actualizando referencias activas en `README.md` y `ROADMAP.md` (sin alterar entradas históricas del changelog).
